@@ -62,11 +62,16 @@ final class ListLoader: ObservableObject {
 // MARK: - small views
 struct Thumb: View {
     let url: URL
+    var fallback: URL? = nil
+    @State private var useFallback = false
     var body: some View {
-        AsyncImage(url: url) { ph in
+        AsyncImage(url: useFallback ? (fallback ?? url) : url, transaction: Transaction(animation: .easeIn(duration: 0.15))) { ph in
             switch ph {
-            case .success(let img): img.resizable().aspectRatio(16/9, contentMode: .fill)
-            default: Rectangle().fill(Color.gray.opacity(0.25)).overlay(Image(systemName: "play.rectangle").foregroundStyle(.secondary))
+            case .success(let img): img.resizable().interpolation(.high).aspectRatio(16/9, contentMode: .fill)
+            case .failure:
+                Rectangle().fill(Color.gray.opacity(0.25)).overlay(Image(systemName: "play.rectangle").foregroundStyle(.secondary))
+                    .onAppear { if fallback != nil && !useFallback { useFallback = true } }
+            default: Rectangle().fill(Color.gray.opacity(0.25))
             }
         }
         .aspectRatio(16/9, contentMode: .fit)
@@ -125,7 +130,7 @@ struct VideoCard: View {
     var body: some View {
         Button { player.open(video) } label: {
             VStack(alignment: .leading, spacing: 8) {
-                Thumb(url: video.thumbHQ)
+                Thumb(url: video.thumbHQ, fallback: video.thumb)
                     .overlay(alignment: .bottomTrailing) { DurationBadge(v: video) }
                     .overlay(alignment: .bottom) { resume }
                     .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -152,7 +157,7 @@ struct VideoRow: View {
     var body: some View {
         Button { if let onTap { onTap() } else { player.open(video) } } label: {
             HStack(alignment: .top, spacing: 10) {
-                Thumb(url: video.thumb).frame(width: 150)
+                Thumb(url: video.thumbHQ, fallback: video.thumb).frame(width: 150)
                     .overlay(alignment: .bottomTrailing) { DurationBadge(v: video) }
                     .overlay(alignment: .bottom) {
                         if let e = store.history.first(where: { $0.id == video.id }), e.position > 5, video.duration > 0 { ProgressBar(fraction: e.position / Double(video.duration)) }

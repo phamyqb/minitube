@@ -25,7 +25,7 @@ struct MiniTubeApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
-                .environmentObject(store).environmentObject(kids).environmentObject(player).environmentObject(downloads).environmentObject(account)
+                .environmentObject(store).environmentObject(kids).environmentObject(player).environmentObject(downloads).environmentObject(account).environmentObject(AppRouter.shared)
                 .preferredColorScheme(store.settings.theme == 1 ? .light : store.settings.theme == 2 ? .dark : nil)
                 .id(store.settings.lang)
         }
@@ -37,7 +37,16 @@ struct MiniTubeApp: App {
     }
 }
 
+/// Lets the Home header switch tabs and hand a query to the Search tab.
+@MainActor
+final class AppRouter: ObservableObject {
+    static let shared = AppRouter()
+    @Published var tab = 0
+    @Published var query: String?
+}
+
 struct RootView: View {
+    @EnvironmentObject var router: AppRouter
     @EnvironmentObject var kids: KidsManager
     @EnvironmentObject var player: PlayerModel
     @EnvironmentObject var store: AppStore
@@ -46,11 +55,11 @@ struct RootView: View {
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .topLeading) {
-                TabView {
-                    HomeView().miniInset().tabItem { Label(L("Trang chủ"), systemImage: "house") }
-                    SearchView().miniInset().tabItem { Label(L("Tìm kiếm"), systemImage: "magnifyingglass") }
-                    LibraryView().miniInset().tabItem { Label(L("Thư viện"), systemImage: "books.vertical") }
-                    SettingsView().miniInset().tabItem { Label(L("Cài đặt"), systemImage: "gearshape") }
+                TabView(selection: $router.tab) {
+                    HomeView().miniInset().tabItem { Label(L("Trang chủ"), systemImage: "house") }.tag(0)
+                    SearchView().miniInset().tabItem { Label(L("Tìm kiếm"), systemImage: "magnifyingglass") }.tag(1)
+                    LibraryView().miniInset().tabItem { Label(L("Thư viện"), systemImage: "books.vertical") }.tag(2)
+                    SettingsView().miniInset().tabItem { Label(L("Cài đặt"), systemImage: "gearshape") }.tag(3)
                 }
                 if player.video != nil {
                     ExpandablePlayer(size: CGSize(width: geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing,
@@ -70,6 +79,7 @@ struct RootView: View {
             #if DEBUG
             if let id = ProcessInfo.processInfo.environment["MINI_AUTOPLAY"], VideoItem.isValidId(id) {   // UI-test hook, debug builds only
                 player.open(VideoItem(id: id, title: id))
+                if ProcessInfo.processInfo.environment["MINI_FULLSCREEN"] != nil { try? await Task.sleep(nanoseconds: 6_000_000_000); player.setFullscreen(true) }
             }
             #endif
         }

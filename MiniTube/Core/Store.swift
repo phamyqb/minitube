@@ -17,6 +17,7 @@ struct Settings: Codable, Equatable {
     var rate = 1.0
     var autoplay = true
     var backgroundAudio = true
+    var pip = true                // picture in picture: button + auto-start when leaving the app
     var sponsorBlock = true
     var subtitleLang = ""         // "" = off, otherwise language code (vi, en, ...)
     var cellularQuality = 480
@@ -30,6 +31,18 @@ struct Settings: Codable, Equatable {
         Chip(name: "Game", query: "minecraft việt nam"),
         Chip(name: "Phim", query: "phim hoạt hình lồng tiếng"),
     ]
+}
+
+extension Settings {
+    /// Every key optional, so a library.json written by an older version still loads.
+    init(from d: Decoder) throws {
+        self.init()
+        let c = try d.container(keyedBy: CodingKeys.self)
+        func get<T: Decodable>(_ k: CodingKeys, _ v: inout T) { if let x = try? c.decodeIfPresent(T.self, forKey: k) { v = x } }
+        get(.lang, &lang); get(.theme, &theme); get(.maxQuality, &maxQuality); get(.rate, &rate); get(.autoplay, &autoplay)
+        get(.backgroundAudio, &backgroundAudio); get(.pip, &pip); get(.sponsorBlock, &sponsorBlock); get(.subtitleLang, &subtitleLang)
+        get(.cellularQuality, &cellularQuality); get(.downloadKbps, &downloadKbps); get(.hideUnder60, &hideUnder60); get(.chips, &chips)
+    }
 }
 
 private struct Library: Codable {

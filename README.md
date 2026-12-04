@@ -10,9 +10,9 @@ giữ cách gọi YouTube và các tính năng, thay toàn bộ phần giao di�
 
 | Nhóm | Có gì |
 |---|---|
-| **Xem** | Trang chủ theo tab từ khóa tự chỉnh · Gợi ý (theo video đã xem) · Xem tiếp · Đăng ký · Tìm kiếm có gợi ý và bộ lọc (ngày, thời lượng, sắp xếp, chỉ kênh) · Trang kênh |
+| **Xem** | Thanh trên cùng giống YouTube (logo, tìm kiếm ngay tại trang chủ, tài khoản) · Trang chủ theo tab từ khóa tự chỉnh · Gợi ý (theo video đã xem) · Xem tiếp · Đăng ký · Tìm kiếm có gợi ý và bộ lọc (ngày, thời lượng, sắp xếp, chỉ kênh) · Trang kênh |
 | **Phát** | HLS tới 1080p qua AVPlayer · đổi chất lượng không ngắt tiếng · tốc độ 0.5–2x · phụ đề (nhiều ngôn ngữ) · chương · tua ±10 giây (chạm đúp) · hẹn giờ tắt · tự phát tiếp · nhớ vị trí xem |
-| **Kiểu YouTube** | Vuốt xuống để thu nhỏ thành mini player, vuốt lên để mở lại, vuốt ngang hoặc ✕ để tắt · **hình trong hình (PiP)**, tự bật khi thoát app · nghe nền khi tắt màn hình · điều khiển trên màn hình khóa |
+| **Kiểu YouTube** | Vuốt xuống để thu nhỏ thành mini player, vuốt lên để mở lại, vuốt ngang hoặc ✕ để tắt · vuốt lên trên video để vào toàn màn hình, vuốt xuống để thoát · **hình trong hình (PiP)**, tự bật khi thoát app (bật/tắt trong Cài đặt) · nghe nền khi tắt màn hình · điều khiển trên màn hình khóa |
 | **Thư viện** | Lịch sử · Xem sau · danh sách phát · đăng ký kênh (nhập `subscriptions.csv` từ Google Takeout) · **tải về xem offline** |
 | **Tài khoản** | Đăng nhập YouTube bằng mã thiết bị (như đăng nhập trên TV): trang chủ cá nhân, đăng ký, lịch sử, đã thích, Xem sau |
 | **Trẻ em** | PIN phụ huynh · giới hạn phút/ngày · khung giờ · nhắc nghỉ mắt · chỉ kênh đã duyệt · từ khóa cấm (không phân biệt dấu) · Restricted Mode của YouTube · xem lại video con đã xem |
@@ -89,7 +89,7 @@ MiniTube/
     PlayerModel.swift       trạng thái phát, PiP, phụ đề, chất lượng, hẹn giờ, màn hình khóa
     PlayerView.swift        lớp video, điều khiển, khung vuốt thu nhỏ/mở rộng
   Views/                    Home, Search + Channel, Library, Settings, Kids
-MiniTubeUITests/            kiểm thử cử chỉ (vuốt thu nhỏ/mở rộng) và màn hình đăng nhập
+MiniTubeUITests/            kiểm thử cử chỉ (vuốt thu nhỏ/mở rộng/toàn màn hình), tìm kiếm từ trang chủ và màn hình đăng nhập
 scripts/install-device.sh   build + ký + cài lên máy thật hoặc simulator
 project.yml                 mô tả project cho xcodegen (MiniTube.xcodeproj được sinh ra, không commit)
 ```

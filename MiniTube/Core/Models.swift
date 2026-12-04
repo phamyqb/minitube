@@ -20,7 +20,8 @@ struct VideoItem: Identifiable, Codable, Hashable {
     }
     var thumb: URL { URL(string: "https://i.ytimg.com/vi/\(id)/mqdefault.jpg") ?? URL(string: "https://i.ytimg.com/")! }
     var shareURL: URL { URL(string: "https://youtu.be/\(id)") ?? URL(string: "https://youtu.be/")! }
-    var thumbHQ: URL { thumb }
+    /// 1280x720 16:9 (no letterbox). Missing on some old videos: `Thumb` falls back to `thumb`.
+    var thumbHQ: URL { URL(string: "https://i.ytimg.com/vi/\(id)/hq720.jpg") ?? thumb }
     var subtitleLine: String {
         [channel, viewsText, publishedText].filter { !$0.isEmpty }.joined(separator: " · ")
     }

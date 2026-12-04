@@ -6,6 +6,7 @@ import SwiftUI
 
 struct SearchView: View {
     @EnvironmentObject var kids: KidsManager
+    @EnvironmentObject var router: AppRouter
     @State private var text = ""
     @State private var submitted = ""
     @State private var suggestions: [String] = []
@@ -31,6 +32,8 @@ struct SearchView: View {
                 ForEach(suggestions, id: \.self) { s in Text(s).searchCompletion(s) }
             }
             .onSubmit(of: .search) { run(text) }
+            .onAppear { takeQuery() }
+            .onChange(of: router.query) { _, _ in takeQuery() }
             .onChange(of: text) { _, t in
                 if t.isEmpty { submitted = "" }
                 Task { try? await Task.sleep(nanoseconds: 250_000_000); if t == text { suggestions = await InnerTube.shared.suggestions(t) } }
@@ -85,6 +88,12 @@ struct SearchView: View {
             Toggle(L("Chỉ hiện kênh"), isOn: $filter.channelsOnly)
         } label: { Image(systemName: filter.isDefault && !filter.channelsOnly ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill") }
         .onChange(of: filter) { _, _ in run(submitted) }
+    }
+
+    private func takeQuery() {
+        guard let q = router.query else { return }
+        router.query = nil
+        run(q)
     }
 
     private func run(_ q: String) {

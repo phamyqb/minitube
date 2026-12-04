@@ -66,6 +66,12 @@ final class PlayerModel: NSObject, ObservableObject {
         player.publisher(for: \.timeControlStatus).receive(on: DispatchQueue.main).sink { [weak self] st in
             MainActor.assumeIsolated { self?.isPlaying = st != .paused; self?.buffering = st == .waitingToPlayAtSpecifiedRate }
         }.store(in: &cancellables)
+        store.$settings.map(\.pip).removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] on in
+            MainActor.assumeIsolated {
+                self?.pipController?.canStartPictureInPictureAutomaticallyFromInline = on
+                if !on, self?.pip == true { self?.pipController?.stopPictureInPicture() }
+            }
+        }.store(in: &cancellables)
         setupRemoteCommands()
     }
 
@@ -237,13 +243,14 @@ final class PlayerModel: NSObject, ObservableObject {
         guard pipController == nil, AVPictureInPictureController.isPictureInPictureSupported() else { return }
         let c = AVPictureInPictureController(playerLayer: l)
         c?.delegate = self
-        c?.canStartPictureInPictureAutomaticallyFromInline = true
+        c?.canStartPictureInPictureAutomaticallyFromInline = store?.settings.pip ?? true
         pipController = c
         c?.publisher(for: \.isPictureInPicturePossible).receive(on: DispatchQueue.main).sink { [weak self] v in
             MainActor.assumeIsolated { self?.pipPossible = v }
         }.store(in: &cancellables)
     }
     func togglePiP() {
+        guard store.settings.pip else { return }
         guard let c = pipController else { flash(L("Thiết bị này không hỗ trợ hình trong hình")); return }
         if c.isPictureInPictureActive { c.stopPictureInPicture() } else if c.isPictureInPicturePossible { c.startPictureInPicture() }
         else { flash(L("Chưa thể bật hình trong hình lúc này")) }
@@ -256,6 +263,11 @@ final class PlayerModel: NSObject, ObservableObject {
     }
     func enterForeground() { if layer?.player == nil { layer?.player = player } }
 
+    var isLandscape: Bool { (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.interfaceOrientation.isLandscape ?? false }
+    func setFullscreen(_ on: Bool) {
+        guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return }
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: on ? .landscape : .portrait))
+    }
     func toggleFullscreen() {
         guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return }
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: scene.interfaceOrientation.isLandscape ? .portrait : .landscape))

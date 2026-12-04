@@ -32,29 +32,27 @@ struct HomeView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 12) {
-                    ScrollViewReader { proxy in
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                ForEach(Array(tabs.enumerated()), id: \.offset) { i, t in
-                                    Button { tab = i } label: {
-                                        HStack(spacing: 4) { if !t.1.isEmpty { Image(systemName: t.1) }; Text(t.2) }
-                                            .font(.subheadline.weight(.medium)).padding(.horizontal, 14).padding(.vertical, 8)
-                                            .background(tab == i ? Color.primary : Color.gray.opacity(0.18), in: Capsule())
-                                            .foregroundStyle(tab == i ? Color(.systemBackground) : Color.primary)
-                                    }.id(i)
-                                }
-                            }.padding(.horizontal, 12)
-                        }
-                        .onChange(of: tab) { _, n in withAnimation { proxy.scrollTo(n, anchor: .center) } }
+            VStack(spacing: 0) {
+                HomeHeader()
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(Array(tabs.enumerated()), id: \.offset) { i, t in
+                                Button { tab = i } label: {
+                                    HStack(spacing: 4) { if !t.1.isEmpty { Image(systemName: t.1) }; Text(t.2) }
+                                        .font(.subheadline.weight(.medium)).padding(.horizontal, 14).padding(.vertical, 8)
+                                        .background(tab == i ? Color.primary : Color.gray.opacity(0.18), in: Capsule())
+                                        .foregroundStyle(tab == i ? Color(.systemBackground) : Color.primary)
+                                }.id(i)
+                            }
+                        }.padding(.horizontal, 12).padding(.vertical, 6)
                     }
-                    content
+                    .onChange(of: tab) { _, n in withAnimation { proxy.scrollTo(n, anchor: .center) } }
                 }
-                .padding(.top, 8)
+                ScrollView { content.padding(.top, 6) }
+                    .refreshable { await reload() }
             }
-            .refreshable { await reload() }
-            .navigationTitle("Mini Tube").navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .navigationBar)
             .task { await reload() }
             .onChange(of: tab) { _, _ in Task { await reload() } }
             .onChange(of: account.signedIn) { _, _ in tab = 0; Task { await reload() } }
@@ -101,6 +99,77 @@ struct HomeView: View {
             await chipLoader?.reload()
         }
     }
+}
+
+/// YouTube-style top bar: logo on the left; search (inline, with suggestions) and profile on the right.
+struct HomeHeader: View {
+    @EnvironmentObject var router: AppRouter
+    @EnvironmentObject var account: AccountService
+    @State private var searching = false
+    @State private var text = ""
+    @State private var suggestions: [String] = []
+    @FocusState private var focus: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                if searching {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                        TextField(L("Tìm video, kênh…"), text: $text)
+                            .focused($focus).submitLabel(.search).textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .onSubmit { go(text) }
+                        if !text.isEmpty { Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) } }
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 9)
+                    .background(Color.gray.opacity(0.16), in: Capsule())
+                    Button(L("Hủy")) { close() }.font(.subheadline)
+                } else {
+                    HStack(spacing: 6) {
+                        Image(systemName: "play.rectangle.fill").font(.system(size: 28)).symbolRenderingMode(.palette).foregroundStyle(.white, .red)
+                        Text("Mini Tube").font(.title3.weight(.bold)).tracking(-0.5)
+                    }
+                    Spacer()
+                    Button { searching = true; focus = true } label: { Image(systemName: "magnifyingglass").font(.title3).frame(width: 40, height: 40) }
+                        .accessibilityLabel(L("Tìm kiếm")).accessibilityIdentifier("home.search")
+                    Button { router.tab = 3 } label: {
+                        Image(systemName: account.signedIn ? "person.crop.circle.fill" : "person.crop.circle").font(.title2).frame(width: 40, height: 40)
+                    }.accessibilityLabel(L("Cài đặt"))
+                }
+            }
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 12).padding(.vertical, 4)
+            .animation(.easeInOut(duration: 0.2), value: searching)
+
+            if searching && !suggestions.isEmpty {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(suggestions, id: \.self) { s in
+                            Button { go(s) } label: {
+                                HStack { Image(systemName: "magnifyingglass").foregroundStyle(.secondary); Text(s); Spacer() }
+                                    .padding(.horizontal, 16).padding(.vertical, 11).contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                }
+                .frame(maxHeight: 320).background(Color(.systemBackground))
+                Divider()
+            }
+        }
+        .zIndex(1)
+        .onChange(of: text) { _, t in
+            guard searching else { return }
+            Task { try? await Task.sleep(nanoseconds: 250_000_000); if t == text { suggestions = t.isEmpty ? [] : await InnerTube.shared.suggestions(t) } }
+        }
+    }
+
+    private func go(_ q: String) {
+        let q = q.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return }
+        router.query = q; router.tab = 1
+        close()
+    }
+    private func close() { focus = false; searching = false; text = ""; suggestions = [] }
 }
 
 enum HomeFeeds {

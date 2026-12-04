@@ -45,4 +45,34 @@ final class FlowTests: XCTestCase {
         sleep(6)
         shot(app, "5_login")
     }
+
+    func testHeaderSearchAndFullscreen() {
+        let app = XCUIApplication()
+        app.launch()
+        sleep(6)
+        shot(app, "6_home_header")
+        app.buttons["home.search"].tap()      // header search icon
+        sleep(1)
+        app.typeText("peppa pig")
+        sleep(2)
+        shot(app, "7_header_search_typing")
+        app.typeText("\n")
+        sleep(5)
+        shot(app, "8_search_results")
+    }
+
+    func testSwipeUpFullscreen() {
+        let app = XCUIApplication()
+        app.launchEnvironment["MINI_AUTOPLAY"] = "dQw4w9WgXcQ"
+        app.launch()
+        sleep(10)
+        let w = app.windows.firstMatch
+        w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).press(forDuration: 0.1, thenDragTo: w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)))
+        sleep(6)
+        XCTAssertGreaterThan(app.windows.firstMatch.frame.width, app.windows.firstMatch.frame.height, "swipe up should rotate to landscape")
+        shot(app, "9_fullscreen")
+        w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).press(forDuration: 0.1, thenDragTo: w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)))
+        sleep(3)
+        shot(app, "10_after_swipe_down")
+    }
 }

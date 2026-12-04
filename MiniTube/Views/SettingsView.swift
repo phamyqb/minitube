@@ -43,6 +43,7 @@ struct SettingsView: View {
                         Text(L("Tắt")).tag(""); Text("Tiếng Việt").tag("vi"); Text("English").tag("en"); Text("中文").tag("zh"); Text("日本語").tag("ja"); Text("한국어").tag("ko")
                     }
                     Toggle(L("Tự phát video tiếp theo"), isOn: $store.settings.autoplay)
+                    Toggle(L("Hình trong hình (tự bật khi thoát app)"), isOn: $store.settings.pip)
                     Toggle(L("Nghe nền khi tắt màn hình"), isOn: $store.settings.backgroundAudio)
                     Toggle(L("Bỏ qua quảng cáo trong video (SponsorBlock)"), isOn: $store.settings.sponsorBlock)
                     Toggle(L("Ẩn video ngắn từ 60 giây trở xuống"), isOn: $store.settings.hideUnder60)

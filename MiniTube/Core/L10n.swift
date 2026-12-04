@@ -187,6 +187,7 @@ enum L10n {
         "Chưa đăng nhập": "Not signed in",
         "Phiên đăng nhập đã hết hạn": "Your sign-in has expired",
         "Hình trong hình": "Picture in picture",
+        "Hình trong hình (tự bật khi thoát app)": "Picture in picture (auto-start when leaving the app)",
         "Thiết bị này không hỗ trợ hình trong hình": "This device does not support picture in picture",
         "Chưa thể bật hình trong hình lúc này": "Picture in picture is not available right now",
         "Thử lại sau": "Try again in",

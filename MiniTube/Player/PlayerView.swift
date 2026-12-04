@@ -73,7 +73,7 @@ struct PlayerControls: View {
             HStack(spacing: 6) {
                 Button(action: onMinimize) { icon("chevron.down") }
                 Spacer()
-                if player.pipPossible || true { Button { player.togglePiP() } label: { icon(player.pip ? "pip.exit" : "pip.enter") } }
+                if store.settings.pip { Button { player.togglePiP() } label: { icon(player.pip ? "pip.exit" : "pip.enter") } }
                 gear
             }
             Spacer()
@@ -145,7 +145,6 @@ struct ExpandablePlayer: View {
     @EnvironmentObject var downloads: DownloadManager
     @Environment(\.verticalSizeClass) private var vsc
     @State private var drag = CGSize.zero
-    @State private var showDesc = false
     @State private var picker = false
 
     static let miniH: CGFloat = 64
@@ -169,9 +168,7 @@ struct ExpandablePlayer: View {
         let miniX = surfW + 10
 
         ZStack(alignment: .topLeading) {
-            Group {
-                if p > 0.5 { Rectangle().fill(.regularMaterial) } else { Color(.systemBackground) }
-            }
+            Color(.systemBackground)
             Rectangle().fill(.black).frame(width: W, height: surfY).opacity(1 - p)
 
             // video + controls
@@ -192,8 +189,8 @@ struct ExpandablePlayer: View {
 
             // below-video details (fade out while collapsing)
             if !full {
-                details
-                    .frame(width: W, height: max(0, containerH - surfY - surfH), alignment: .top)
+                PlayerDetails(picker: $picker)
+                    .frame(width: W, height: max(0, H - top - W * 9 / 16), alignment: .top)
                     .offset(y: surfY + surfH)
                     .opacity(max(0, 1 - p * 3))
                     .allowsHitTesting(p < 0.2)
@@ -214,15 +211,25 @@ struct ExpandablePlayer: View {
 
     // MARK: gestures
     private var expandedDrag: some Gesture {
-        DragGesture(minimumDistance: 14)
-            .onChanged { v in if abs(v.translation.height) > abs(v.translation.width) { drag = CGSize(width: 0, height: max(0, v.translation.height)) } }
+        DragGesture(minimumDistance: 14, coordinateSpace: .global)
+            .onChanged { v in
+                // fullscreen: no visual drag, the swipe only decides on release
+                if !landscape && abs(v.translation.height) > abs(v.translation.width) { drag = CGSize(width: 0, height: max(0, v.translation.height)) }
+            }
             .onEnded { v in
-                if v.translation.height > 110 || v.predictedEndTranslation.height > 260 { minimize() } else { withAnimation(.spring(duration: 0.3)) { drag = .zero } }
+                let up = v.translation.height < -60 || v.predictedEndTranslation.height < -180
+                let down = v.translation.height > 110 || v.predictedEndTranslation.height > 260
+                if landscape {
+                    if down { player.setFullscreen(false) }              // YouTube: swipe down leaves fullscreen first
+                } else if up && abs(v.translation.height) > abs(v.translation.width) {
+                    withAnimation(.spring(duration: 0.3)) { drag = .zero }
+                    player.setFullscreen(true)
+                } else if down { minimize() } else { withAnimation(.spring(duration: 0.3)) { drag = .zero } }
             }
     }
 
     private var miniDrag: some Gesture {
-        DragGesture(minimumDistance: 8)
+        DragGesture(minimumDistance: 8, coordinateSpace: .global)
             .onChanged { v in
                 if abs(v.translation.width) > abs(v.translation.height) { drag = CGSize(width: v.translation.width, height: 0) }
                 else { drag = CGSize(width: 0, height: min(0, v.translation.height)) }
@@ -275,8 +282,18 @@ struct ExpandablePlayer: View {
         .foregroundStyle(.primary)
         .frame(width: max(0, width))
     }
+}
 
-    // MARK: details under the video
+/// Everything under the video. Its own view (inputs don't change while dragging), so SwiftUI does not rebuild the list on every drag frame.
+struct PlayerDetails: View {
+    @EnvironmentObject var player: PlayerModel
+    @EnvironmentObject var store: AppStore
+    @EnvironmentObject var downloads: DownloadManager
+    @Binding var picker: Bool
+    @State private var showDesc = false
+
+    var body: some View { details }
+
     @ViewBuilder private var details: some View {
         if let v = player.video {
             ScrollView {
@@ -327,7 +344,7 @@ struct ExpandablePlayer: View {
     private func actions(_ v: VideoItem) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                Button { player.togglePiP() } label: { chip("pip.enter", L("Hình trong hình")) }
+                if store.settings.pip { Button { player.togglePiP() } label: { chip("pip.enter", L("Hình trong hình")) } }
                 Menu {
                     Picker(L("Chất lượng"), selection: Binding(get: { player.quality }, set: { player.setQuality($0) })) {
                         Text(L("Tự động")).tag(0)

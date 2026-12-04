@@ -1,0 +1,8 @@
+# generated / build output
+.build/
+build/
+DerivedData/
+MiniTube.xcodeproj/
+*.xcuserstate
+xcuserdata/
+.DS_Store

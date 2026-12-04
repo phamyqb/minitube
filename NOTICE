@@ -1,0 +1,23 @@
+Mini Tube — notice
+
+Copyright (C) 2026 Y Pham
+
+Mini Tube is free software, licensed under the GNU General Public License,
+version 3 only (GPL-3.0-only). See the LICENSE file.
+
+It is a Swift/SwiftUI rewrite based on the logic of NXT Retro Tube
+(C/SDL2), (c) Nguyễn Xuân Thông, GPL-3.0-only, which it follows closely in:
+
+  - the direct YouTube InnerTube client and visitor handling   (src/innertube.c  -> Core/InnerTube.swift)
+  - search / channel / TV-tile parsing and Shorts filtering     (src/yt.c, src/account.c -> Core/Parser.swift)
+  - YouTube TV device-code sign-in and account feeds            (src/account.c   -> Core/Account.swift)
+  - kids mode: PIN, time limits, approved channels, keywords    (src/kids.c      -> Core/Store.swift, Views/Kids*)
+  - SponsorBlock lookup                                         (src/extras.c    -> Core/Services.swift)
+
+No source code, fonts, icons or libraries of the original were copied into this
+project; the app icon is original. There are no third-party dependencies.
+
+Data from SponsorBlock (https://sponsor.ajay.app) is fetched at run time and
+licensed CC BY-NC-SA 4.0; it is not part of this repository.
+
+Not affiliated with, endorsed by or sponsored by YouTube or Google.

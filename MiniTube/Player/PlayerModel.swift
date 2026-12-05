@@ -27,6 +27,8 @@ final class PlayerModel: NSObject, ObservableObject {
     @Published var subId = "off"
     @Published var rate = 1.0
     @Published var current = 0.0
+    /// seekable (DVR) window of a live stream, in player time; nil when not live or no window
+    @Published var liveRange: ClosedRange<Double>?
     @Published var related: [VideoItem] = []
     @Published var toast: String?
     @Published var sleepAt: Date?
@@ -232,6 +234,8 @@ final class PlayerModel: NSObject, ObservableObject {
     func resume() { player.playImmediately(atRate: Float(rate)) }
     func togglePlay() { if player.rate > 0 { player.pause() } else { resume() } }
     func skip(_ d: Double) {
+        if let r = liveRange { seek(min(max(current + d, r.lowerBound), r.upperBound)); return }
+        if info?.live == true { return }
         let dur = Double(info?.duration ?? 0)
         var t = max(0, current + d); if dur > 0 { t = min(t, dur) }
         seek(t)
@@ -273,6 +277,15 @@ final class PlayerModel: NSObject, ObservableObject {
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: scene.interfaceOrientation.isLandscape ? .portrait : .landscape))
     }
 
+    var behindLive: Double { liveRange.map { max(0, $0.upperBound - current) } ?? 0 }
+    func goLive() { if let r = liveRange { seek(r.upperBound - 1); resume() } }
+    private func updateLiveRange() {
+        guard info?.live == true, let item = player.currentItem,
+              let r = item.seekableTimeRanges.last?.timeRangeValue, r.start.isNumeric, r.duration.isNumeric else { liveRange = nil; return }
+        let lo = r.start.seconds, hi = r.end.seconds
+        liveRange = hi - lo > 15 ? lo...hi : nil
+    }
+
     func seek(_ t: Double) { player.seek(to: CMTime(seconds: t, preferredTimescale: 600)); current = t }
 
     func setSleep(minutes: Int?) { sleepAt = minutes.map { Date().addingTimeInterval(Double($0) * 60) } }
@@ -305,6 +318,7 @@ final class PlayerModel: NSObject, ObservableObject {
     private func tick(_ t: Double) {
         guard t.isFinite else { return }
         current = t
+        updateLiveRange()
         updateNowPlaying()
         let playing = player.rate > 0
         if playing {

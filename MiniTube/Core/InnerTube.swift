@@ -12,6 +12,8 @@ final class InnerTube {
 
     static let chromeUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36"
     static let visionUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
+    static let producerUA = "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
+    static let androidUA = "com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip"
     static let iosUA = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
 
     private let session: URLSession = {
@@ -174,6 +176,14 @@ final class InnerTube {
             status = (r["playabilityStatus"] as? [String: Any])?["status"] as? String
         }
         var sd = r["streamingData"] as? [String: Any]
+        var hlsUA = Self.visionUA
+        if status != "OK" || sd?["hlsManifestUrl"] == nil,
+           let rp = try? await playerCallProducer(videoId), (rp["playabilityStatus"] as? [String: Any])?["status"] as? String == "OK",
+           let psd = rp["streamingData"] as? [String: Any], psd["hlsManifestUrl"] != nil {
+            // "Made for kids" videos are UNPLAYABLE for VISIONOS (and IOS has no HLS for them). The IOS_PRODUCER client — what yt-dlp
+            // falls back to — returns an HLS manifest up to 1080p, no JS, no PO token.
+            r = rp; sd = psd; status = "OK"; hlsUA = Self.producerUA
+        }
         if status != "OK" || (sd?["hlsManifestUrl"] == nil) {
             // second chance: iOS client (adaptive mp4 URLs)
             if let r2 = try? await playerCall(videoId, visionos: false), (r2["playabilityStatus"] as? [String: Any])?["status"] as? String == "OK" {
@@ -191,9 +201,15 @@ final class InnerTube {
         var info = PlayInfo(id: videoId, title: vd["title"] as? String ?? "", channel: vd["author"] as? String ?? "",
                             channelId: vd["channelId"] as? String ?? "", duration: Int(vd["lengthSeconds"] as? String ?? "") ?? 0,
                             description: desc, live: (vd["isLive"] as? Bool) ?? false, hls: nil, fallbackVideo: nil, fallbackAudio: nil,
-                            chapters: Self.chapters(desc), userAgent: Self.visionUA)
+                            chapters: Self.chapters(desc), userAgent: hlsUA)
         if let h = sd["hlsManifestUrl"] as? String { info.hls = URL(string: h) }
-        if info.hls == nil {
+        if info.hls == nil, let m = await androidMuxed(videoId) {
+            // Kids / restricted videos have no HLS. The IOS adaptive URLs (itag 137/140) are unusable without a PO token: AVPlayer's
+            // open-ended range gets HTTP 403, and even byte-bounded chunks are refused after the first ~5 MB (video) / ~1 MB (audio).
+            // The ANDROID client's muxed itag 18 (ratebypass, 360p) streams the whole file.
+            info.fallbackVideo = m; info.userAgent = Self.androidUA
+        }
+        if info.hls == nil && info.fallbackVideo == nil {
             let ad = (sd["adaptiveFormats"] as? [[String: Any]]) ?? []
             let vids = ad.filter { ($0["mimeType"] as? String ?? "").contains("avc1") && $0["url"] != nil }
                 .sorted { ($0["height"] as? Int ?? 0) < ($1["height"] as? Int ?? 0) }
@@ -204,6 +220,25 @@ final class InnerTube {
         }
         if info.hls == nil && info.fallbackVideo == nil { throw AppError.msg("Không có luồng phát khả dụng") }
         return info
+    }
+
+    private func playerCallProducer(_ id: String) async throws -> [String: Any] {
+        let body: [String: Any] = ["videoId": id, "contentCheckOk": true, "racyCheckOk": true]
+        return try await call("player", body, client: ["clientName": "IOS_PRODUCER", "clientVersion": "0.147.945", "deviceMake": "Apple", "deviceModel": "iPhone16,2",
+            "userAgent": Self.producerUA, "osName": "iPhone", "osVersion": "18.3.2.22D82", "hl": "vi"],
+            clientId: 92, clientVer: "0.147.945", ua: Self.producerUA)
+    }
+
+    /// Progressive muxed mp4 (video+audio, usually itag 18) from the ANDROID client; nil if unavailable.
+    private func androidMuxed(_ id: String) async -> URL? {
+        let body: [String: Any] = ["videoId": id, "contentCheckOk": true, "racyCheckOk": true]
+        guard let r = try? await call("player", body, client: ["clientName": "ANDROID", "clientVersion": "20.10.38", "androidSdkVersion": 30,
+                                                                  "osName": "Android", "osVersion": "11", "hl": "vi"],
+                                      clientId: 3, clientVer: "20.10.38", ua: Self.androidUA),
+              (r["playabilityStatus"] as? [String: Any])?["status"] as? String == "OK",
+              let fm = (r["streamingData"] as? [String: Any])?["formats"] as? [[String: Any]] else { return nil }
+        let pick = fm.first { ($0["itag"] as? Int) == 18 && $0["url"] != nil } ?? fm.last { $0["url"] != nil }
+        return (pick?["url"] as? String).flatMap(URL.init(string:))
     }
 
     private func playerCall(_ id: String, visionos: Bool) async throws -> [String: Any] {

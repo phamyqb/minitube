@@ -37,6 +37,7 @@ struct PlayerControls: View {
 
     private var duration: Double { Double(player.info?.duration ?? player.video?.duration ?? 0) }
     private var live: Bool { player.info?.live ?? false }
+    private var canSeek: Bool { !live || player.liveRange != nil }
 
     var body: some View {
         ZStack {
@@ -82,7 +83,7 @@ struct PlayerControls: View {
                 Button { player.togglePlay(); poke() } label: { Image(systemName: player.isPlaying ? "pause.fill" : "play.fill").font(.system(size: 44)) }
                 Button { player.skip(10); poke() } label: { Image(systemName: "goforward.10").font(.system(size: 30)) }
             }
-            .opacity(live ? 0.0 : 1).allowsHitTesting(!live)
+            .opacity(canSeek ? 1 : 0).allowsHitTesting(canSeek)
             Spacer()
             bottom
         }
@@ -126,6 +127,19 @@ struct PlayerControls: View {
                         if editing { scrub = player.current; hideTask?.cancel() } else { player.seek(scrub); poke() }
                     }.tint(.red)
                     Text(formatDuration(Int(duration))).font(.caption.monospacedDigit())
+                }
+            } else if live, let r = player.liveRange {
+                let behind = scrubbing ? max(0, r.upperBound - scrub) : player.behindLive
+                HStack(spacing: 8) {
+                    Slider(value: Binding(get: { scrubbing ? scrub : min(max(player.current, r.lowerBound), r.upperBound) }, set: { scrub = $0 }), in: r) { editing in
+                        scrubbing = editing
+                        if editing { scrub = player.current; hideTask?.cancel() } else { player.seek(scrub); poke() }
+                    }.tint(.red)
+                    Text(behind > 10 ? "-" + formatDuration(Int(behind)) : "").font(.caption.monospacedDigit())
+                    Button { player.goLive(); poke() } label: {
+                        Label(L("TRỰC TIẾP"), systemImage: "dot.radiowaves.left.and.right").font(.caption.weight(.bold))
+                            .foregroundStyle(behind > 10 ? .white : .red)
+                    }
                 }
             } else if live {
                 HStack { Label(L("TRỰC TIẾP"), systemImage: "dot.radiowaves.left.and.right").font(.caption.weight(.bold)).foregroundStyle(.red); Spacer() }

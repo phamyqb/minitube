@@ -67,7 +67,7 @@ try: d = json.load(open(sys.argv[1]))["result"]["devices"]
 except Exception: sys.exit(0)
 for x in d:
     hw, dp, cp = x.get("hardwareProperties", {}), x.get("deviceProperties", {}), x.get("connectionProperties", {})
-    if hw.get("reality") == "physical" and hw.get("platform") == "iOS" and cp.get("pairingState") == "paired":
+    if hw.get("reality") != "simulated" and hw.get("platform") == "iOS" and cp.get("pairingState") == "paired":   # some iPads report no "reality"
         print("\t".join([hw.get("udid", ""), dp.get("name", "?"), dp.get("osVersionNumber", "?"), str(dp.get("developerModeStatus"))]))
 PY
 }
@@ -137,6 +137,7 @@ fi
 UDID="$(cut -f1 <<<"$LINE")"; DNAME="$(cut -f2 <<<"$LINE")"; DOS="$(cut -f3 <<<"$LINE")"; DDEV="$(cut -f4 <<<"$LINE")"
 [[ "$DDEV" == "enabled" || "$DDEV" == "None" ]] || red "! Developer Mode looks off on “${DNAME}”: Settings ▸ Privacy & Security ▸ Developer Mode (restarts the phone)."
 bold "▶ Device: $DNAME (iOS $DOS)"
+BUILD_DIR=".build/$UDID"      # one build folder per device: assets are thinned per device, so sharing one breaks the signature
 
 # --- pick the team -----------------------------------------------------------
 if [[ -z "$TEAM" ]]; then

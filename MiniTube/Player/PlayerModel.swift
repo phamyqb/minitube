@@ -29,6 +29,12 @@ final class PlayerModel: NSObject, ObservableObject {
     @Published var current = 0.0
     /// seekable (DVR) window of a live stream, in player time; nil when not live or no window
     @Published var liveRange: ClosedRange<Double>?
+    /// iPad only: video fills the screen without rotating the device
+    @Published var padFull = false
+    /// live chat (read-only): token is set when the current video is a live stream that has chat
+    @Published var chatToken: String?
+    @Published var chatOpen = false
+    let chat = LiveChatModel()
     @Published var related: [VideoItem] = []
     @Published var toast: String?
     @Published var sleepAt: Date?
@@ -102,6 +108,7 @@ final class PlayerModel: NSObject, ObservableObject {
         ended = false
         channelSheet = nil
         video = v; info = nil; heights = []; subs = []; subId = "off"; related = []; sponsor = []; current = 0; legible = nil
+        chat.reset(); chatToken = nil; chatOpen = false
         if let reason = blockReason(v) { player.pause(); state = reason; return }
         state = .loading
         store.touchHistory(v); kids.noteWatched(v)
@@ -162,6 +169,9 @@ final class PlayerModel: NSObject, ObservableObject {
 
     private func apply(item: AVPlayerItem, meta: PlayInfo, resumeAt: Double) {
         info = meta
+        if meta.live, let id = video?.id {
+            Task { let t = await InnerTube.shared.liveChatStart(id); if self.video?.id == id { self.chatToken = t } }
+        }
         item.preferredForwardBufferDuration = 0
         player.replaceCurrentItem(with: item)
         player.defaultRate = Float(rate)
@@ -268,11 +278,14 @@ final class PlayerModel: NSObject, ObservableObject {
     func enterForeground() { if layer?.player == nil { layer?.player = player } }
 
     var isLandscape: Bool { (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.interfaceOrientation.isLandscape ?? false }
+    private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
     func setFullscreen(_ on: Bool) {
+        if isPad { withAnimation(.easeInOut(duration: 0.25)) { padFull = on }; return }
         guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return }
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: on ? .landscape : .portrait))
     }
     func toggleFullscreen() {
+        if isPad { setFullscreen(!padFull); return }
         guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return }
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: scene.interfaceOrientation.isLandscape ? .portrait : .landscape))
     }
@@ -295,7 +308,7 @@ final class PlayerModel: NSObject, ObservableObject {
         loadTask?.cancel()
         player.pause()
         player.replaceCurrentItem(with: nil)
-        video = nil; info = nil; state = .idle
+        video = nil; info = nil; state = .idle; padFull = false; chat.reset(); chatToken = nil; chatOpen = false
     }
 
     func playNext() {

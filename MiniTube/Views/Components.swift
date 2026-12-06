@@ -40,8 +40,13 @@ final class ListLoader: ObservableObject {
                 all += Feed.clean(v2).filter { c in !all.contains { $0.id == c.id } }
             }
             guard g == gen else { return }
+            if all.isEmpty && Task.isCancelled && !items.isEmpty { return }                // cancelled mid-way: keep the old list
             items = all; next = n; done = n == nil
-        } catch { if g == gen { items = []; self.error = error.localizedDescription } }
+        } catch {
+            guard g == gen else { return }
+            if Task.isCancelled || (error as? URLError)?.code == .cancelled { return }     // keep what is on screen
+            items = []; self.error = error.localizedDescription
+        }
     }
 
     func loadMoreIfNeeded(_ v: VideoItem) async {
@@ -240,16 +245,22 @@ struct EmptyState: View {
 struct VideoFeedList: View {
     @ObservedObject var loader: ListLoader
     var card = true
+    /// one column on iPhone; 2–4 columns on iPad depending on the width
+    private var columns: [GridItem] {
+        [GridItem(.adaptive(minimum: card ? 320 : 360, maximum: card ? 520 : 640), spacing: 16, alignment: .top)]
+    }
     var body: some View {
-        LazyVStack(spacing: card ? 18 : 12) {
-            ForEach(loader.items) { v in
-                Group { if card { VideoCard(video: v) } else { VideoRow(video: v) } }
-                    .task { await loader.loadMoreIfNeeded(v) }
+        VStack(spacing: 0) {
+            LazyVGrid(columns: columns, spacing: card ? 18 : 12) {
+                ForEach(loader.items) { v in
+                    Group { if card { VideoCard(video: v) } else { VideoRow(video: v) } }
+                        .task { await loader.loadMoreIfNeeded(v) }
+                }
             }
             if loader.loading { ProgressView().padding() }
             else if let e = loader.error { EmptyState(icon: "wifi.exclamationmark", text: e) }
             else if loader.items.isEmpty { EmptyState(icon: "magnifyingglass", text: L("Không có video nào")) }
         }
-        .padding(.horizontal, card ? 12 : 12)
+        .padding(.horizontal, 12)
     }
 }

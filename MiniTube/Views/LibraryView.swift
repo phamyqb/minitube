@@ -153,7 +153,7 @@ struct FeedScreen: View {
     var body: some View {
         ScrollView { VideoFeedList(loader: loader, card: false).padding(.top, 8) }
             .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
-            .refreshable { await loader.reload() }
+            .refreshable { await Task { await loader.reload() }.value }
             .task { if loader.items.isEmpty { await loader.reload() } }
     }
 }

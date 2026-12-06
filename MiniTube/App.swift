@@ -79,7 +79,7 @@ struct RootView: View {
             #if DEBUG
             if let id = ProcessInfo.processInfo.environment["MINI_AUTOPLAY"], VideoItem.isValidId(id) {   // UI-test hook, debug builds only
                 player.open(VideoItem(id: id, title: id))
-                if ProcessInfo.processInfo.environment["MINI_FULLSCREEN"] != nil { try? await Task.sleep(nanoseconds: 6_000_000_000); player.setFullscreen(true) }
+                if ProcessInfo.processInfo.environment["MINI_FULLSCREEN"] != nil { try? await Task.sleep(nanoseconds: 6_000_000_000); player.setFullscreen(true); if ProcessInfo.processInfo.environment["MINI_CHAT"] != nil { try? await Task.sleep(nanoseconds: 3_000_000_000); player.chatOpen = true } }
             }
             #endif
         }

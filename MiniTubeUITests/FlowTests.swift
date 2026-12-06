@@ -75,4 +75,105 @@ final class FlowTests: XCTestCase {
         sleep(3)
         shot(app, "10_after_swipe_down")
     }
+
+    func testLiveControls() {
+        let app = XCUIApplication()
+        app.launchEnvironment["MINI_AUTOPLAY"] = "p1Z574C09KU"
+        app.launch()
+        sleep(14)
+        let w = app.windows.firstMatch
+        w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+        sleep(1)
+        shot(app, "11_live_controls")
+        // drag the seek bar towards the start of the DVR window
+        w.coordinate(withNormalizedOffset: CGVector(dx: 0.60, dy: 0.2705)).press(forDuration: 0.1, thenDragTo: w.coordinate(withNormalizedOffset: CGVector(dx: 0.18, dy: 0.2705)))
+        sleep(4)
+        w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+        sleep(1)
+        shot(app, "12_live_rewound")
+    }
+
+    func testComments() {
+        let app = XCUIApplication()
+        app.launchEnvironment["MINI_AUTOPLAY"] = "dQw4w9WgXcQ"
+        app.launch()
+        sleep(10)
+        let btn = app.buttons["Bình luận"].firstMatch
+        XCTAssertTrue(btn.waitForExistence(timeout: 10))
+        btn.tap()
+        sleep(6)
+        shot(app, "13_comments")
+        let more = app.buttons.matching(NSPredicate(format: "label CONTAINS 'phản hồi'")).firstMatch
+        if more.waitForExistence(timeout: 3) { more.tap(); sleep(4) }
+        shot(app, "14_comment_replies")
+    }
+
+    /// run on an iPad simulator: grid on Home + two-column player in landscape
+    func testPadLayout() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .pad, "iPad only")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let app = XCUIApplication()
+        app.launchEnvironment["MINI_AUTOPLAY"] = "dQw4w9WgXcQ"
+        app.launch()
+        sleep(12)
+        shot(app, "20_pad_player_landscape")
+        if ProcessInfo.processInfo.environment["HOLD"] != nil { sleep(45) }   // time to take a real screenshot with simctl
+        let w = app.windows.firstMatch
+        w.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.2)).press(forDuration: 0.1, thenDragTo: w.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.85)))
+        sleep(2)
+        shot(app, "21_pad_home_grid_landscape")
+        XCUIDevice.shared.orientation = .portrait
+        sleep(2)
+        shot(app, "22_pad_home_grid_portrait")
+    }
+
+    func testPadHome() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .pad, "iPad only")
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launch()
+        sleep(9)
+        shot(app, "23_pad_home_portrait")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(3)
+        if ProcessInfo.processInfo.environment["HOLD"] != nil { sleep(40) }
+    }
+
+    func testLiveChat() {
+        let app = XCUIApplication()
+        app.launchEnvironment["MINI_AUTOPLAY"] = ProcessInfo.processInfo.environment["LIVE_ID"] ?? "_MxajSocWuk"
+        app.launch()
+        sleep(12)
+        let chat = app.buttons["Chat trực tiếp"].firstMatch
+        XCTAssertTrue(chat.waitForExistence(timeout: 12), "live chat row")
+        chat.tap()
+        sleep(8)
+        shot(app, "30_live_chat")
+    }
+
+    func testLiveComments() {
+        let app = XCUIApplication()
+        app.launchEnvironment["MINI_AUTOPLAY"] = "p1Z574C09KU"
+        app.launch()
+        sleep(12)
+        let btn = app.buttons["Bình luận"].firstMatch
+        XCTAssertTrue(btn.waitForExistence(timeout: 10), "comments row on live")
+        btn.tap()
+        sleep(5)
+        shot(app, "31_live_comments")
+    }
+
+    func testPullToRefresh() {
+        let app = XCUIApplication()
+        app.launch()
+        sleep(9)
+        shot(app, "40_home_before")
+        let w = app.windows.firstMatch
+        w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.30)).press(forDuration: 0.1, thenDragTo: w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.80)))
+        sleep(1)
+        shot(app, "41_home_pulling")
+        sleep(8)
+        shot(app, "42_home_after")
+        XCTAssertFalse(app.staticTexts["Không có video nào"].exists, "list must not be empty after pull to refresh")
+    }
 }

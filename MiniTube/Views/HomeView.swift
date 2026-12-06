@@ -50,7 +50,7 @@ struct HomeView: View {
                     .onChange(of: tab) { _, n in withAnimation { proxy.scrollTo(n, anchor: .center) } }
                 }
                 ScrollView { content.padding(.top, 6) }
-                    .refreshable { await reload() }
+                    .refreshable { await Task { await reload() }.value }   // unstructured: SwiftUI cancels the refresh task when the list updates, which would cancel the requests
             }
             .toolbar(.hidden, for: .navigationBar)
             .task { await reload() }

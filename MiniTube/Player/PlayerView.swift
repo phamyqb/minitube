@@ -24,6 +24,41 @@ struct PlayerLayerView: UIViewRepresentable {
     func updateUIView(_ v: PlayerLayerUIView, context: Context) {}
 }
 
+// MARK: - slim seek bar (thin track, small thumb that grows while dragging)
+struct SeekBar: View {
+    let value: Double
+    let range: ClosedRange<Double>
+    var onChange: (Double) -> Void
+    var onEnd: (Double) -> Void
+    @State private var dragging = false
+    @State private var last = 0.0
+
+    var body: some View {
+        GeometryReader { g in
+            let span = max(0.001, range.upperBound - range.lowerBound)
+            let frac = min(1, max(0, (value - range.lowerBound) / span))
+            let h: CGFloat = dragging ? 5 : 3
+            let d: CGFloat = dragging ? 15 : 10
+            ZStack(alignment: .leading) {
+                Capsule().fill(.white.opacity(0.3)).frame(height: h)
+                Capsule().fill(.red).frame(width: g.size.width * frac, height: h)
+                Circle().fill(.red).frame(width: d, height: d).offset(x: g.size.width * frac - d / 2)
+            }
+            .frame(height: 28)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { v in
+                    dragging = true
+                    last = range.lowerBound + span * min(1, max(0, v.location.x / max(1, g.size.width)))
+                    onChange(last)
+                }
+                .onEnded { _ in dragging = false; onEnd(last) })
+            .animation(.easeOut(duration: 0.12), value: dragging)
+        }
+        .frame(height: 28)
+    }
+}
+
 // MARK: - controls drawn on top of the video
 struct PlayerControls: View {
     @EnvironmentObject var player: PlayerModel
@@ -74,14 +109,17 @@ struct PlayerControls: View {
             HStack(spacing: 6) {
                 Button(action: onMinimize) { icon("chevron.down") }
                 Spacer()
+                if fullscreen && player.chatToken != nil {
+                    Button { player.chatOpen.toggle() } label: { icon(player.chatOpen ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right") }
+                }
                 if store.settings.pip { Button { player.togglePiP() } label: { icon(player.pip ? "pip.exit" : "pip.enter") } }
                 gear
             }
             Spacer()
-            HStack(spacing: 44) {
-                Button { player.skip(-10); poke() } label: { Image(systemName: "gobackward.10").font(.system(size: 30)) }
-                Button { player.togglePlay(); poke() } label: { Image(systemName: player.isPlaying ? "pause.fill" : "play.fill").font(.system(size: 44)) }
-                Button { player.skip(10); poke() } label: { Image(systemName: "goforward.10").font(.system(size: 30)) }
+            HStack(spacing: 34) {
+                Button { player.skip(-10); poke() } label: { Image(systemName: "gobackward.10").font(.system(size: 22)) }
+                Button { player.togglePlay(); poke() } label: { Image(systemName: player.isPlaying ? "pause.fill" : "play.fill").font(.system(size: 32)) }
+                Button { player.skip(10); poke() } label: { Image(systemName: "goforward.10").font(.system(size: 22)) }
             }
             .opacity(canSeek ? 1 : 0).allowsHitTesting(canSeek)
             Spacer()
@@ -91,7 +129,7 @@ struct PlayerControls: View {
         .padding(8)
     }
 
-    private func icon(_ n: String) -> some View { Image(systemName: n).font(.system(size: 18, weight: .semibold)).frame(width: 40, height: 40).contentShape(Rectangle()) }
+    private func icon(_ n: String) -> some View { Image(systemName: n).font(.system(size: 15, weight: .semibold)).frame(width: 34, height: 34).contentShape(Rectangle()) }
 
     private var gear: some View {
         Menu {
@@ -121,21 +159,19 @@ struct PlayerControls: View {
         VStack(spacing: 0) {
             if !live && duration > 0 {
                 HStack(spacing: 8) {
-                    Text(formatDuration(Int(scrubbing ? scrub : player.current))).font(.caption.monospacedDigit())
-                    Slider(value: Binding(get: { scrubbing ? scrub : min(player.current, duration) }, set: { scrub = $0 }), in: 0...duration) { editing in
-                        scrubbing = editing
-                        if editing { scrub = player.current; hideTask?.cancel() } else { player.seek(scrub); poke() }
-                    }.tint(.red)
-                    Text(formatDuration(Int(duration))).font(.caption.monospacedDigit())
+                    Text(formatDuration(Int(scrubbing ? scrub : player.current))).font(.caption2.monospacedDigit())
+                    SeekBar(value: scrubbing ? scrub : min(player.current, duration), range: 0...duration,
+                            onChange: { scrubbing = true; scrub = $0; hideTask?.cancel() },
+                            onEnd: { player.seek($0); scrubbing = false; poke() })
+                    Text(formatDuration(Int(duration))).font(.caption2.monospacedDigit())
                 }
             } else if live, let r = player.liveRange {
                 let behind = scrubbing ? max(0, r.upperBound - scrub) : player.behindLive
                 HStack(spacing: 8) {
-                    Slider(value: Binding(get: { scrubbing ? scrub : min(max(player.current, r.lowerBound), r.upperBound) }, set: { scrub = $0 }), in: r) { editing in
-                        scrubbing = editing
-                        if editing { scrub = player.current; hideTask?.cancel() } else { player.seek(scrub); poke() }
-                    }.tint(.red)
-                    Text(behind > 10 ? "-" + formatDuration(Int(behind)) : "").font(.caption.monospacedDigit())
+                    SeekBar(value: scrubbing ? scrub : min(max(player.current, r.lowerBound), r.upperBound), range: r,
+                            onChange: { scrubbing = true; scrub = $0; hideTask?.cancel() },
+                            onEnd: { player.seek($0); scrubbing = false; poke() })
+                    Text(behind > 10 ? "-" + formatDuration(Int(behind)) : "").font(.caption2.monospacedDigit())
                     Button { player.goLive(); poke() } label: {
                         Label(L("TRỰC TIẾP"), systemImage: "dot.radiowaves.left.and.right").font(.caption.weight(.bold))
                             .foregroundStyle(behind > 10 ? .white : .red)
@@ -163,19 +199,31 @@ struct ExpandablePlayer: View {
 
     static let miniH: CGFloat = 64
     private var landscape: Bool { vsc == .compact }
+    private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+    /// iPhone: fullscreen = landscape. iPad: fullscreen is its own state (the layout stays the same orientation).
+    private var isFull: Bool { isPad ? player.padFull : landscape }
+
+    private var tabBarHeight: CGFloat {
+        if isPad { if #available(iOS 18, *) { return 0 } else { return 49 } }     // iPadOS 18+: tab bar is at the top
+        return landscape ? 44 : 58
+    }
 
     var body: some View {
         let W = size.width, H = size.height
-        let top = landscape ? 0 : insets.top
-        let tabH = (landscape ? 44 : 58) + insets.bottom
+        let top = (landscape && !isPad) ? 0 : insets.top
+        let tabH = tabBarHeight + insets.bottom
+        // iPad landscape: video + details on the left, "Tiếp theo" on the right
+        let wide = isPad && W > H && W >= 900
+        let expW = wide ? (W * 0.64).rounded() : W
         let miniH = Self.miniH
         let travel = max(1, H - miniH - tabH)
         let expanded = player.presented
         let off = min(max((expanded ? 0 : travel) + drag.height, 0), travel)
         let p = off / travel
-        let full = landscape && expanded && p < 0.01
+        let full = isFull && expanded && p < 0.01
         let lerp = { (a: CGFloat, b: CGFloat) -> CGFloat in a + (b - a) * p }
-        let surfW = full ? W : lerp(W, miniH * 16 / 9)
+        let chatW: CGFloat = (full && player.chatOpen && player.chatToken != nil) ? max(260, min(360, W * 0.34)) : 0
+        let surfW = full ? W - chatW : lerp(expW, miniH * 16 / 9)
         let surfH = full ? H : surfW * 9 / 16
         let surfY = full ? 0 : lerp(top, 0)
         let containerH = max(miniH, H - off - p * tabH)
@@ -183,7 +231,7 @@ struct ExpandablePlayer: View {
 
         ZStack(alignment: .topLeading) {
             Color(.systemBackground)
-            Rectangle().fill(.black).frame(width: W, height: surfY).opacity(1 - p)
+            Rectangle().fill(.black).frame(width: expW, height: surfY).opacity(1 - p)
 
             // video + controls
             ZStack {
@@ -203,11 +251,22 @@ struct ExpandablePlayer: View {
 
             // below-video details (fade out while collapsing)
             if !full {
-                PlayerDetails(picker: $picker)
-                    .frame(width: W, height: max(0, H - top - W * 9 / 16), alignment: .top)
+                PlayerDetails(picker: $picker, showRelated: !wide)
+                    .frame(width: expW, height: max(0, H - top - expW * 9 / 16), alignment: .top)
                     .offset(y: surfY + surfH)
                     .opacity(max(0, 1 - p * 3))
                     .allowsHitTesting(p < 0.2)
+                if wide {
+                    PlayerRelatedColumn()
+                        .frame(width: W - expW, height: max(0, H - top), alignment: .top)
+                        .offset(x: expW, y: top)
+                        .opacity(max(0, 1 - p * 3))
+                        .allowsHitTesting(p < 0.2)
+                }
+            }
+
+            if chatW > 0 {
+                LiveChatPanel(insets: insets).frame(width: chatW, height: H).offset(x: W - chatW)
             }
 
             // mini bar content
@@ -228,12 +287,12 @@ struct ExpandablePlayer: View {
         DragGesture(minimumDistance: 14, coordinateSpace: .global)
             .onChanged { v in
                 // fullscreen: no visual drag, the swipe only decides on release
-                if !landscape && abs(v.translation.height) > abs(v.translation.width) { drag = CGSize(width: 0, height: max(0, v.translation.height)) }
+                if !isFull && abs(v.translation.height) > abs(v.translation.width) { drag = CGSize(width: 0, height: max(0, v.translation.height)) }
             }
             .onEnded { v in
                 let up = v.translation.height < -60 || v.predictedEndTranslation.height < -180
                 let down = v.translation.height > 110 || v.predictedEndTranslation.height > 260
-                if landscape {
+                if isFull {
                     if down { player.setFullscreen(false) }              // YouTube: swipe down leaves fullscreen first
                 } else if up && abs(v.translation.height) > abs(v.translation.width) {
                     withAnimation(.spring(duration: 0.3)) { drag = .zero }
@@ -256,7 +315,7 @@ struct ExpandablePlayer: View {
             }
     }
 
-    private func minimize() { withAnimation(.spring(duration: 0.35)) { player.presented = false; drag = .zero } }
+    private func minimize() { player.padFull = false; withAnimation(.spring(duration: 0.35)) { player.presented = false; drag = .zero } }
     private func expand() { withAnimation(.spring(duration: 0.35)) { player.presented = true; drag = .zero } }
     private func close() { withAnimation(.easeOut(duration: 0.2)) { drag = .zero }; player.stop() }
 
@@ -303,8 +362,12 @@ struct PlayerDetails: View {
     @EnvironmentObject var player: PlayerModel
     @EnvironmentObject var store: AppStore
     @EnvironmentObject var downloads: DownloadManager
+    @EnvironmentObject var kids: KidsManager
     @Binding var picker: Bool
+    var showRelated = true
     @State private var showDesc = false
+    @State private var showComments = false
+    @State private var showChat = false
 
     var body: some View { details }
 
@@ -318,22 +381,51 @@ struct PlayerDetails: View {
                     }
                     channelRow(v)
                     actions(v)
+                    if !kids.cfg.enabled { chatRow; commentsRow(v) }
                     if let ch = player.info?.chapters, !ch.isEmpty { chapters(ch) }
                     if let d = player.info?.description, !d.isEmpty {
                         DisclosureGroup(isExpanded: $showDesc) { Text(d).font(.footnote).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled) }
                             label: { Text(L("Mô tả")).foregroundStyle(.primary) }
                     }
                     Toggle(L("Tự phát video tiếp theo"), isOn: $store.settings.autoplay).font(.subheadline)
-                    if !player.related.isEmpty {
+                    if showRelated && !player.related.isEmpty {
                         Text(L("Tiếp theo")).font(.headline).padding(.top, 4)
                         VStack(spacing: 12) { ForEach(player.related) { VideoRow(video: $0) } }
                     }
                 }
                 .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 40)
             }
+            .sheet(isPresented: $showComments) { if let id = player.video?.id { CommentsSheet(videoId: id) } }
+            .sheet(isPresented: $showChat) { if let t = player.chatToken { LiveChatSheet(token: t).environmentObject(player) } }
             .scrollBounceBehavior(.basedOnSize)
             .background(Color(.systemBackground))
         }
+    }
+
+    @ViewBuilder private var chatRow: some View {
+        if player.chatToken != nil {
+            Button { showChat = true } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "bubble.left.and.bubble.right.fill").foregroundStyle(.red)
+                    Text(L("Chat trực tiếp")).font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.secondary)
+                }
+                .padding(12).background(Color.gray.opacity(0.14), in: RoundedRectangle(cornerRadius: 12)).foregroundStyle(.primary)
+            }.buttonStyle(.plain)
+        }
+    }
+
+    private func commentsRow(_ v: VideoItem) -> some View {
+        Button { showComments = true } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "text.bubble")
+                Text(L("Bình luận")).font(.subheadline.weight(.semibold))
+                Spacer()
+                Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.secondary)
+            }
+            .padding(12).background(Color.gray.opacity(0.14), in: RoundedRectangle(cornerRadius: 12)).foregroundStyle(.primary)
+        }.buttonStyle(.plain)
     }
 
     private func channelRow(_ v: VideoItem) -> some View {
@@ -410,13 +502,29 @@ struct PlayerDetails: View {
             VStack(spacing: 0) {
                 ForEach(ch) { c in
                     Button { player.seek(c.start) } label: {
-                        HStack { Text(formatDuration(Int(c.start))).font(.caption.monospacedDigit()).foregroundStyle(.tint).frame(width: 52, alignment: .leading)
+                        HStack { Text(formatDuration(Int(c.start))).font(.caption2.monospacedDigit()).foregroundStyle(.tint).frame(width: 52, alignment: .leading)
                             Text(c.title).font(.footnote).foregroundStyle(player.currentChapter()?.id == c.id ? Color.accentColor : .primary); Spacer() }
                             .padding(.vertical, 6)
                     }
                 }
             }
         }
+    }
+}
+
+/// right-hand "Tiếp theo" column of the iPad landscape layout
+struct PlayerRelatedColumn: View {
+    @EnvironmentObject var player: PlayerModel
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 12) {
+                Text(L("Tiếp theo")).font(.headline)
+                ForEach(player.related) { VideoRow(video: $0) }
+            }
+            .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 40)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .background(Color(.systemBackground))
     }
 }
 

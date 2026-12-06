@@ -104,6 +104,8 @@ final class InnerTube {
                               clientId: 1, clientVer: v, ua: Self.chromeUA)
     }
 
+    func webCall(_ path: String, _ extra: [String: Any]) async throws -> [String: Any] { try await web(path, extra) }
+
     // MARK: search
     struct Page { var videos: [VideoItem] = []; var channels: [ChannelItem] = []; var next: String? }
 

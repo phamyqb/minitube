@@ -32,6 +32,10 @@ final class DownloadManager: NSObject, ObservableObject, AVAssetDownloadDelegate
     weak var store: AppStore?
     private var session: AVAssetDownloadURLSession!
     private var tasks: [String: AVAssetDownloadTask] = [:]
+    /// auto-resume after a failed task (YouTube answers HTTP 401 part way through, see resume(_:))
+    private struct Resume { var attempts = 0, stalls = 0; var lastBytes: Int64 = 0; var userAgent: String?; var kbps = 0 }
+    private var resumes: [String: Resume] = [:]
+    private static let maxResumes = 20, maxStalls = 3
 
     override init() {
         super.init()
@@ -82,22 +86,57 @@ final class DownloadManager: NSObject, ObservableObject, AVAssetDownloadDelegate
             do {
                 let info = try await InnerTube.shared.player(v.id)
                 guard let hls = info.hls else { throw AppError.msg("Video này không hỗ trợ tải về") }
-                let asset = AVURLAsset(url: hls, options: ["AVURLAssetHTTPHeaderFieldsKey": ["User-Agent": info.userAgent]])
-                guard let task = session.makeAssetDownloadTask(asset: asset, assetTitle: v.title, assetArtworkData: nil,
-                                                               options: [AVAssetDownloadTaskMinimumRequiredMediaBitrateKey: kbps * 1000]) else {
-                    throw AppError.msg("Không tạo được tác vụ tải")
-                }
-                task.taskDescription = v.id
-                tasks[v.id] = task
-                task.resume()
+                resumes[v.id] = Resume(userAgent: info.userAgent, kbps: kbps)
+                try makeTask(v, url: hls, userAgent: info.userAgent, kbps: kbps)
             } catch {
                 errors[v.id] = error.localizedDescription; progress[v.id] = nil
             }
         }
     }
 
+    private func makeTask(_ v: VideoItem, url: URL, userAgent: String?, kbps: Int) throws {
+        let opts: [String: Any] = userAgent.map { ["AVURLAssetHTTPHeaderFieldsKey": ["User-Agent": $0]] } ?? [:]
+        guard let task = session.makeAssetDownloadTask(asset: AVURLAsset(url: url, options: opts), assetTitle: v.title, assetArtworkData: nil,
+                                                       options: [AVAssetDownloadTaskMinimumRequiredMediaBitrateKey: kbps * 1000]) else {
+            throw AppError.msg("Không tạo được tác vụ tải")
+        }
+        task.taskDescription = v.id
+        tasks[v.id] = task
+        task.resume()
+    }
+
+    /// A task that stops part way leaves a partial .movpkg; a new task made from that package only fetches the
+    /// missing segments (still a background download). Gives up after maxStalls attempts in a row without progress.
+    /// Returns false when it will not resume.
+    private func resume(_ id: String, fraction: Double) -> Bool {
+        guard let store, let e = store.downloads.first(where: { $0.id == id }), let pkg = packageURL(e) else { return false }
+        var r = resumes[id] ?? Resume(kbps: store.settings.downloadKbps)
+        r.attempts += 1
+        let bytes = Self.diskSize(pkg)      // progress = bytes on disk; a resumed task may report its fraction differently
+        if bytes > r.lastBytes { r.stalls = 0; r.lastBytes = bytes } else { r.stalls += 1 }
+        resumes[id] = r
+        NSLog("[MiniTube download] %@ resume #%d, %lld MB on disk, %.1f%% (stalls %d)", id, r.attempts, bytes >> 20, fraction * 100, r.stalls)
+        guard r.attempts <= Self.maxResumes, r.stalls < Self.maxStalls else { return false }
+        progress[id] = fraction
+        let delay = UInt64(min(30, 2 << min(r.stalls, 4))) * 1_000_000_000      // 2 s, longer while stalled
+        Task {
+            try? await Task.sleep(nanoseconds: delay)
+            guard tasks[id] == nil, progress[id] != nil, let e = self.store?.downloads.first(where: { $0.id == id }), !e.done else { return }
+            do { try makeTask(e.video, url: pkg, userAgent: r.userAgent, kbps: r.kbps) }
+            catch { errors[id] = error.localizedDescription; progress[id] = nil }
+        }
+        return true
+    }
+
+    private static func diskSize(_ dir: URL) -> Int64 {
+        var total: Int64 = 0
+        let e = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: [.fileSizeKey])
+        while let u = e?.nextObject() as? URL { total += Int64((try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+        return total
+    }
+
     func cancel(_ id: String) {
-        tasks[id]?.cancel(); tasks[id] = nil; progress[id] = nil
+        tasks[id]?.cancel(); tasks[id] = nil; progress[id] = nil; resumes[id] = nil
         remove(id)
     }
 
@@ -124,17 +163,32 @@ final class DownloadManager: NSObject, ObservableObject, AVAssetDownloadDelegate
         }
     }
 
+    /// the whole error chain (domain/code, failing URL, underlying errors) for the log
+    nonisolated static func describe(_ e: NSError) -> String {
+        var out = "\(e.domain) \(e.code): \(e.localizedDescription)"
+        for (k, v) in e.userInfo where k != NSUnderlyingErrorKey && k != NSLocalizedDescriptionKey {
+            var str = "\(v)"; if str.count > 300 { str = String(str.prefix(300)) + "…" }
+            out += "\n  \(k) = \(str)"
+        }
+        if let u = e.userInfo[NSUnderlyingErrorKey] as? NSError { out += "\n  underlying: " + describe(u) }
+        return out
+    }
+
     nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         let id = task.taskDescription ?? ""
         let cancelled = (error as NSError?)?.code == NSURLErrorCancelled
         let message = error?.localizedDescription
+        if let error { NSLog("[MiniTube download] %@ failed: %@", id, Self.describe(error as NSError)) }
         MainActor.assumeIsolated {
+            let fraction = self.progress[id] ?? 0
             self.tasks[id] = nil; self.progress[id] = nil
             guard let store = self.store, let i = store.downloads.firstIndex(where: { $0.id == id }) else { return }
             if message == nil, let u = self.packageURL(store.downloads[i]), Self.playableOffline(u) {
-                store.downloads[i].done = true; self.errors[id] = nil
+                store.downloads[i].done = true; self.errors[id] = nil; self.resumes[id] = nil
             } else if !cancelled {
                 store.downloads[i].done = false
+                if self.resume(id, fraction: fraction) { return }
+                self.resumes[id] = nil
                 self.errors[id] = message ?? L("Bản tải về chưa hoàn tất")
             }
         }

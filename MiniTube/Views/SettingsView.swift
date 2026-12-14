@@ -38,7 +38,7 @@ struct SettingsView: View {
                     Picker(L("Chất lượng tối đa"), selection: $store.settings.maxQuality) {
                         Text(L("Tự động")).tag(0); Text("1080p").tag(1080); Text("720p").tag(720); Text("480p").tag(480); Text("360p").tag(360)
                     }
-                    Picker(L("Tốc độ mặc định"), selection: $store.settings.rate) { ForEach([0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { Text("\($0)x").tag($0) } }
+                    Picker(L("Tốc độ mặc định"), selection: $store.settings.rate) { ForEach([0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { Text(verbatim: rateLabel($0)).tag($0) } }
                     Picker(L("Phụ đề mặc định"), selection: $store.settings.subtitleLang) {
                         Text(L("Tắt")).tag(""); Text("Tiếng Việt").tag("vi"); Text("English").tag("en"); Text("中文").tag("zh"); Text("日本語").tag("ja"); Text("한국어").tag("ko")
                     }

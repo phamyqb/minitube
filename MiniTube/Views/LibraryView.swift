@@ -52,17 +52,47 @@ struct NewPlaylistRow: View {
     }
 }
 
+/// iPad (regular width): the library screens show a card grid like Home instead of a one-column list.
+/// Swipe-to-delete is not available in a grid, so removing goes through the long-press menu.
+struct LibraryGrid<Extra: View>: View {
+    let items: [VideoItem]
+    let empty: EmptyState
+    let remove: VideoRemoveAction
+    @ViewBuilder var extra: (VideoItem) -> Extra
+    var body: some View {
+        ScrollView {
+            if items.isEmpty { empty }
+            else { VideoGrid(items: items, extra: extra).padding(.horizontal, 12).padding(.top, 6) }
+        }
+        .environment(\.videoRemoveAction, remove)
+    }
+}
+extension LibraryGrid where Extra == EmptyView {
+    init(items: [VideoItem], empty: EmptyState, remove: VideoRemoveAction) {
+        self.init(items: items, empty: empty, remove: remove) { _ in EmptyView() }
+    }
+}
+
 struct HistoryScreen: View {
     @EnvironmentObject var store: AppStore
     @EnvironmentObject var kids: KidsManager
+    @Environment(\.horizontalSizeClass) private var hsc
     var body: some View {
         let items = Feed.clean(store.history.map(\.video))
-        List {
-            if items.isEmpty { EmptyState(icon: "clock", text: L("Chưa có lịch sử")).listRowSeparator(.hidden) }
-            ForEach(items) { VideoRow(video: $0).listRowSeparator(.hidden) }
-                .onDelete { idx in let ids = idx.map { items[$0].id }; store.history.removeAll { ids.contains($0.id) } }
+        let empty = EmptyState(icon: "clock", text: L("Chưa có lịch sử"))
+        Group {
+            if hsc == .regular {
+                LibraryGrid(items: items, empty: empty, remove: VideoRemoveAction(title: L("Xóa khỏi lịch sử")) { v in store.history.removeAll { $0.id == v.id } })
+            } else {
+                List {
+                    if items.isEmpty { empty.listRowSeparator(.hidden) }
+                    ForEach(items) { VideoRow(video: $0).listRowSeparator(.hidden) }
+                        .onDelete { idx in let ids = idx.map { items[$0].id }; store.history.removeAll { ids.contains($0.id) } }
+                }
+                .listStyle(.plain)
+            }
         }
-        .listStyle(.plain).navigationTitle(L("Lịch sử xem"))
+        .navigationTitle(L("Lịch sử xem"))
         .toolbar { if !store.history.isEmpty { Button(L("Xóa hết"), role: .destructive) { store.history = [] } } }
     }
 }
@@ -71,19 +101,30 @@ struct PlaylistScreen: View {
     let id: String
     @EnvironmentObject var store: AppStore
     @EnvironmentObject var player: PlayerModel
+    @Environment(\.horizontalSizeClass) private var hsc
+    @State private var editMode: EditMode = .inactive
     var pl: Playlist? { store.playlists.first { $0.id == id } }
     var body: some View {
         let items = Feed.clean(pl?.videos ?? [])
-        List {
-            if items.isEmpty { EmptyState(icon: "text.badge.plus", text: L("Danh sách trống. Nhấn giữ một video để thêm vào đây.")).listRowSeparator(.hidden) }
-            ForEach(items) { VideoRow(video: $0).listRowSeparator(.hidden) }
-                .onDelete { idx in for i in idx { store.remove(items[i].id, from: id) } }
-                .onMove { from, to in
-                    guard let pi = store.playlists.firstIndex(where: { $0.id == id }) else { return }
-                    store.playlists[pi].videos.move(fromOffsets: from, toOffset: to)
+        let empty = EmptyState(icon: "text.badge.plus", text: L("Danh sách trống. Nhấn giữ một video để thêm vào đây."))
+        Group {
+            // iPad shows a grid; "Sửa" switches to the list so videos can still be reordered
+            if hsc == .regular && !editMode.isEditing {
+                LibraryGrid(items: items, empty: empty, remove: VideoRemoveAction(title: L("Xóa khỏi danh sách")) { v in store.remove(v.id, from: id) })
+            } else {
+                List {
+                    if items.isEmpty { empty.listRowSeparator(.hidden) }
+                    ForEach(items) { VideoRow(video: $0).listRowSeparator(.hidden) }
+                        .onDelete { idx in for i in idx { store.remove(items[i].id, from: id) } }
+                        .onMove { from, to in
+                            guard let pi = store.playlists.firstIndex(where: { $0.id == id }) else { return }
+                            store.playlists[pi].videos.move(fromOffsets: from, toOffset: to)
+                        }
                 }
+                .listStyle(.plain)
+            }
         }
-        .listStyle(.plain)
+        .environment(\.editMode, $editMode)
         .navigationTitle(id == "watchlater" ? L("Xem sau") : (pl?.name ?? ""))
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -97,23 +138,47 @@ struct PlaylistScreen: View {
 struct DownloadsScreen: View {
     @EnvironmentObject var store: AppStore
     @EnvironmentObject var downloads: DownloadManager
+    @Environment(\.horizontalSizeClass) private var hsc
     var body: some View {
-        List {
-            if store.downloads.isEmpty { EmptyState(icon: "arrow.down.circle", text: L("Chưa có video tải về. Nhấn giữ một video rồi chọn Tải về.")).listRowSeparator(.hidden) }
-            ForEach(store.downloads) { d in
-                VStack(alignment: .leading, spacing: 4) {
-                    VideoRow(video: d.video)
-                    if !d.done {
-                        if let p = downloads.progress[d.id] { ProgressView(value: p).padding(.leading, 160); Text("\(Int(p * 100))%").font(.caption2).foregroundStyle(.secondary).padding(.leading, 160) }
-                        else if let e = downloads.errors[d.id] { HStack { Text(e).font(.caption).foregroundStyle(.red); Button(L("Thử lại")) { downloads.start(d.video) } }.padding(.leading, 160) }
-                    } else {
-                        Label(L("Đã tải về"), systemImage: "checkmark.circle.fill").font(.caption2).foregroundStyle(.green).padding(.leading, 160)
+        let empty = EmptyState(icon: "arrow.down.circle", text: L("Chưa có video tải về. Nhấn giữ một video rồi chọn Tải về."))
+        Group {
+            if hsc == .regular {
+                LibraryGrid(items: store.downloads.map(\.video), empty: empty,
+                            remove: VideoRemoveAction(title: L("Xóa bản tải về")) { v in downloads.cancel(v.id) }) { v in
+                    if let d = store.downloads.first(where: { $0.id == v.id }) { DownloadStatus(entry: d).padding(.horizontal, 4) }
+                }
+            } else {
+                List {
+                    if store.downloads.isEmpty { empty.listRowSeparator(.hidden) }
+                    ForEach(store.downloads) { d in
+                        VStack(alignment: .leading, spacing: 4) {
+                            VideoRow(video: d.video)
+                            DownloadStatus(entry: d).padding(.leading, 160)
+                        }.listRowSeparator(.hidden)
                     }
-                }.listRowSeparator(.hidden)
+                    .onDelete { idx in for i in idx { downloads.cancel(store.downloads[i].id) } }
+                }
+                .listStyle(.plain)
             }
-            .onDelete { idx in for i in idx { downloads.cancel(store.downloads[i].id) } }
         }
-        .listStyle(.plain).navigationTitle(L("Đã tải về"))
+        .navigationTitle(L("Đã tải về"))
+    }
+}
+
+/// progress / error + retry / done, shown under a downloaded video
+struct DownloadStatus: View {
+    let entry: DownloadEntry
+    @EnvironmentObject var downloads: DownloadManager
+    var body: some View {
+        if !entry.done {
+            if let p = downloads.progress[entry.id] {
+                ProgressView(value: p); Text("\(Int(p * 100))%").font(.caption2).foregroundStyle(.secondary)
+            } else {
+                HStack { Text(downloads.errors[entry.id] ?? L("Bản tải về chưa hoàn tất")).font(.caption).foregroundStyle(.red); Button(L("Thử lại")) { downloads.start(entry.video) } }
+            }
+        } else {
+            Label(L("Đã tải về"), systemImage: "checkmark.circle.fill").font(.caption2).foregroundStyle(.green)
+        }
     }
 }
 

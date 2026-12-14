@@ -41,15 +41,41 @@ final class DownloadManager: NSObject, ObservableObject, AVAssetDownloadDelegate
 
     func isDownloaded(_ id: String) -> Bool { store?.downloads.contains { $0.id == id && $0.done } ?? false }
     func localURL(_ id: String) -> URL? {
-        guard let e = store?.downloads.first(where: { $0.id == id && $0.done }), let rel = e.relativePath else { return nil }
+        guard let e = store?.downloads.first(where: { $0.id == id && $0.done }), let url = packageURL(e) else { return nil }
+        return Self.playableOffline(url) ? url : nil
+    }
+
+    /// where the .movpkg of an entry lives on disk (finished or not)
+    private func packageURL(_ e: DownloadEntry) -> URL? {
+        guard let rel = e.relativePath else { return nil }
         let url = rel.hasPrefix("/") && FileManager.default.fileExists(atPath: rel)
             ? URL(fileURLWithPath: rel) : URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(rel)
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
+    /// true only when every stream the package needs is on disk (no network needed to play it)
+    private static func playableOffline(_ url: URL) -> Bool {
+        AVURLAsset(url: url).assetCache?.isPlayableOffline ?? false
+    }
+
+    /// Entries saved as finished by older builds may be partial packages: un-mark them so they show "Thử lại".
+    func validate() {
+        guard let store else { return }
+        for (i, e) in store.downloads.enumerated() where e.done {
+            if packageURL(e).map(Self.playableOffline) != true {
+                store.downloads[i].done = false
+                errors[e.id] = L("Bản tải về chưa hoàn tất")
+            }
+        }
+    }
+
     func start(_ v: VideoItem) {
         guard let store, tasks[v.id] == nil, !isDownloaded(v.id) else { return }
-        if !store.downloads.contains(where: { $0.id == v.id }) { store.downloads.append(DownloadEntry(video: v)) }
+        if let i = store.downloads.firstIndex(where: { $0.id == v.id }) {
+            // retry: drop the partial package left by an earlier attempt
+            if let u = packageURL(store.downloads[i]) { try? FileManager.default.removeItem(at: u) }
+            store.downloads[i].relativePath = nil; store.downloads[i].done = false
+        } else { store.downloads.append(DownloadEntry(video: v)) }
         progress[v.id] = 0; errors[v.id] = nil
         let kbps = store.settings.downloadKbps
         Task {
@@ -76,9 +102,7 @@ final class DownloadManager: NSObject, ObservableObject, AVAssetDownloadDelegate
     }
 
     func remove(_ id: String) {
-        if let e = store?.downloads.first(where: { $0.id == id }), let rel = e.relativePath {
-            if let u = localURL(id) { try? FileManager.default.removeItem(at: u) }
-        }
+        if let e = store?.downloads.first(where: { $0.id == id }), let u = packageURL(e) { try? FileManager.default.removeItem(at: u) }
         store?.downloads.removeAll { $0.id == id }
     }
 
@@ -90,23 +114,29 @@ final class DownloadManager: NSObject, ObservableObject, AVAssetDownloadDelegate
         MainActor.assumeIsolated { if total > 0 { self.progress[id] = min(1, done / total) } }
     }
 
+    /// Called for failed and cancelled tasks too, so this only records where the package is;
+    /// the entry is marked finished in didCompleteWithError once the package is known to be complete.
     nonisolated func urlSession(_ session: URLSession, assetDownloadTask: AVAssetDownloadTask, didFinishDownloadingTo location: URL) {
         let id = assetDownloadTask.taskDescription ?? ""
         let rel = location.relativePath
         MainActor.assumeIsolated {
-            if let i = self.store?.downloads.firstIndex(where: { $0.id == id }) {
-                self.store?.downloads[i].relativePath = rel; self.store?.downloads[i].done = true
-            }
-            self.progress[id] = nil; self.tasks[id] = nil
+            if let i = self.store?.downloads.firstIndex(where: { $0.id == id }) { self.store?.downloads[i].relativePath = rel }
         }
     }
 
     nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        guard let error else { return }
         let id = task.taskDescription ?? ""
+        let cancelled = (error as NSError?)?.code == NSURLErrorCancelled
+        let message = error?.localizedDescription
         MainActor.assumeIsolated {
             self.tasks[id] = nil; self.progress[id] = nil
-            if (error as NSError).code != NSURLErrorCancelled { self.errors[id] = error.localizedDescription }
+            guard let store = self.store, let i = store.downloads.firstIndex(where: { $0.id == id }) else { return }
+            if message == nil, let u = self.packageURL(store.downloads[i]), Self.playableOffline(u) {
+                store.downloads[i].done = true; self.errors[id] = nil
+            } else if !cancelled {
+                store.downloads[i].done = false
+                self.errors[id] = message ?? L("Bản tải về chưa hoàn tất")
+            }
         }
     }
 }

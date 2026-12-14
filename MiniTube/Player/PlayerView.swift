@@ -141,7 +141,7 @@ struct PlayerControls: View {
             }
             Menu(L("Tốc độ")) {
                 Picker(L("Tốc độ"), selection: Binding(get: { player.rate }, set: { player.setRate($0) })) {
-                    ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0], id: \.self) { Text($0 == 1 ? L("Bình thường") : "\($0)x").tag($0) }
+                    ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0], id: \.self) { Text($0 == 1 ? L("Bình thường") : rateLabel($0)).tag($0) }
                 }
             }
             if !player.subs.isEmpty {
@@ -461,9 +461,9 @@ struct PlayerDetails: View {
 
                 Menu {
                     Picker(L("Tốc độ"), selection: Binding(get: { player.rate }, set: { player.setRate($0) })) {
-                        ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0], id: \.self) { Text($0 == 1 ? L("Bình thường") : "\($0)x").tag($0) }
+                        ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0], id: \.self) { Text($0 == 1 ? L("Bình thường") : rateLabel($0)).tag($0) }
                     }
-                } label: { chip("speedometer", player.rate == 1 ? "1x" : String(format: "%gx", player.rate)) }
+                } label: { chip("speedometer", rateLabel(player.rate)) }
 
                 Menu {
                     Picker(L("Phụ đề"), selection: Binding(get: { player.subId }, set: { player.selectSub($0) })) {

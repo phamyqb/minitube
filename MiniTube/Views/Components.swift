@@ -184,9 +184,11 @@ struct VideoMenu: ViewModifier {
     let v: VideoItem
     @EnvironmentObject var store: AppStore
     @EnvironmentObject var downloads: DownloadManager
+    @Environment(\.videoRemoveAction) private var removeAction
     @State private var pick = false
     func body(content: Content) -> some View {
         content.contextMenu {
+            if let r = removeAction { Button(role: .destructive) { r.perform(v) } label: { Label(r.title, systemImage: "trash") } }
             Button { store.add(v, to: "watchlater") } label: { Label(L("Xem sau"), systemImage: "clock") }
             Button { pick = true } label: { Label(L("Thêm vào danh sách phát"), systemImage: "text.badge.plus") }
             if !v.live {
@@ -242,21 +244,53 @@ struct EmptyState: View {
     }
 }
 
-struct VideoFeedList: View {
-    @ObservedObject var loader: ListLoader
+/// playback speed as "1x", "1.25x" (a Double interpolated into Text would show "1.000000x")
+func rateLabel(_ r: Double) -> String { String(format: "%gx", r) }
+
+/// Video cards/rows laid out one column on iPhone and 2–4 columns on iPad depending on the width.
+/// `extra` is drawn under each video (e.g. download status).
+struct VideoGrid<Extra: View>: View {
+    let items: [VideoItem]
     var card = true
-    /// one column on iPhone; 2–4 columns on iPad depending on the width
+    var onAppear: ((VideoItem) async -> Void)?
+    @ViewBuilder var extra: (VideoItem) -> Extra
     private var columns: [GridItem] {
         [GridItem(.adaptive(minimum: card ? 320 : 360, maximum: card ? 520 : 640), spacing: 16, alignment: .top)]
     }
     var body: some View {
-        VStack(spacing: 0) {
-            LazyVGrid(columns: columns, spacing: card ? 18 : 12) {
-                ForEach(loader.items) { v in
-                    Group { if card { VideoCard(video: v) } else { VideoRow(video: v) } }
-                        .task { await loader.loadMoreIfNeeded(v) }
+        LazyVGrid(columns: columns, spacing: card ? 18 : 12) {
+            ForEach(items) { v in
+                VStack(alignment: .leading, spacing: 4) {
+                    if card { VideoCard(video: v) } else { VideoRow(video: v) }
+                    extra(v)
                 }
+                .task { await onAppear?(v) }
             }
+        }
+    }
+}
+extension VideoGrid where Extra == EmptyView {
+    init(items: [VideoItem], card: Bool = true, onAppear: ((VideoItem) async -> Void)? = nil) {
+        self.init(items: items, card: card, onAppear: onAppear) { _ in EmptyView() }
+    }
+}
+
+/// An extra destructive item for the long-press menu of videos in a screen (e.g. "remove from history").
+struct VideoRemoveAction {
+    var title: String
+    var perform: (VideoItem) -> Void
+}
+private struct VideoRemoveKey: EnvironmentKey { static let defaultValue: VideoRemoveAction? = nil }
+extension EnvironmentValues {
+    var videoRemoveAction: VideoRemoveAction? { get { self[VideoRemoveKey.self] } set { self[VideoRemoveKey.self] = newValue } }
+}
+
+struct VideoFeedList: View {
+    @ObservedObject var loader: ListLoader
+    var card = true
+    var body: some View {
+        VStack(spacing: 0) {
+            VideoGrid(items: loader.items, card: card, onAppear: { await loader.loadMoreIfNeeded($0) })
             if loader.loading { ProgressView().padding() }
             else if let e = loader.error { EmptyState(icon: "wifi.exclamationmark", text: e) }
             else if loader.items.isEmpty { EmptyState(icon: "magnifyingglass", text: L("Không có video nào")) }

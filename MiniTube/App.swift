@@ -18,6 +18,7 @@ struct MiniTubeApp: App {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
         DownloadManager.shared.store = AppStore.shared
+        DownloadManager.shared.validate()
         PlayerModel.shared.configure(store: AppStore.shared, kids: KidsManager.shared, downloads: DownloadManager.shared)
         Task { await InnerTube.shared.warmup() }
     }

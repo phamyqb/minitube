@@ -68,7 +68,7 @@ struct HomeView: View {
         case .resume:
             let items = Feed.clean(store.continueWatching.map(\.video))
             if items.isEmpty { EmptyState(icon: "play.circle", text: L("Chưa có video nào đang xem dở")) }
-            else { LazyVStack(spacing: 18) { ForEach(items) { VideoCard(video: $0) } }.padding(.horizontal, 12) }
+            else { VideoGrid(items: items).padding(.horizontal, 12) }
         case .subs:
             if useAccount { VideoFeedList(loader: accountSubs) }
             else if store.subs.isEmpty { EmptyState(icon: "person.2", text: L("Bạn chưa đăng ký kênh nào. Vào trang kênh và bấm Đăng ký.")) }

@@ -7,6 +7,7 @@ import AVFoundation
 
 @main
 struct MiniTubeApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var store = AppStore.shared
     @StateObject private var kids = KidsManager.shared
     @StateObject private var player = PlayerModel.shared
@@ -35,6 +36,15 @@ struct MiniTubeApp: App {
             if p == .background { player.enterBackground() }
             if p == .active { player.enterForeground() }
         }
+    }
+}
+
+/// iPhone: the app stays portrait; landscape is only allowed while the player is open (see PlayerModel.updateOrientationLock).
+/// iPad: every orientation, always.
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    @MainActor static var orientations: UIInterfaceOrientationMask = .portrait
+    func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        MainActor.assumeIsolated { UIDevice.current.userInterfaceIdiom == .pad ? .all : Self.orientations }
     }
 }
 

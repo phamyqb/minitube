@@ -18,7 +18,7 @@ final class PlayerModel: NSObject, ObservableObject {
     enum State: Equatable { case idle, loading, ready, failed(String), blocked(String), locked }
 
     let player = AVPlayer()
-    @Published var video: VideoItem?
+    @Published var video: VideoItem? { didSet { if (oldValue == nil) != (video == nil) { updateOrientationLock() } } }
     @Published var info: PlayInfo?
     @Published var state: State = .idle
     @Published var heights: [Int] = []
@@ -40,7 +40,7 @@ final class PlayerModel: NSObject, ObservableObject {
     @Published var sleepAt: Date?
     @Published var pip = false
     @Published var ended = false
-    @Published var presented = false
+    @Published var presented = false { didSet { if presented != oldValue { updateOrientationLock() } } }
     @Published var isPlaying = false
     @Published var buffering = false
     @Published var pipPossible = false
@@ -279,6 +279,19 @@ final class PlayerModel: NSObject, ObservableObject {
 
     var isLandscape: Bool { (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.interfaceOrientation.isLandscape ?? false }
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+    /// iPhone: rotating to landscape is allowed only while a video is open in the expanded player;
+    /// minimising or closing it locks the app back to portrait (rotating it there if needed).
+    private func updateOrientationLock() {
+        guard !isPad else { return }
+        let allow = presented && video != nil
+        let mask: UIInterfaceOrientationMask = allow ? .allButUpsideDown : .portrait
+        guard AppDelegate.orientations != mask else { return }
+        AppDelegate.orientations = mask
+        guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return }
+        for w in scene.windows { w.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations() }
+        if !allow && scene.interfaceOrientation.isLandscape { scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait)) }
+    }
+
     func setFullscreen(_ on: Bool) {
         if isPad { withAnimation(.easeInOut(duration: 0.25)) { padFull = on }; return }
         guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return }

@@ -177,3 +177,52 @@ final class FlowTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Không có video nào"].exists, "list must not be empty after pull to refresh")
     }
 }
+
+final class OrientationLockCheck: XCTestCase {
+    override func tearDown() { XCUIDevice.shared.orientation = .portrait }
+    func isLandscape(_ app: XCUIApplication) -> Bool { let f = app.windows.firstMatch.frame; return f.width > f.height }
+    func rotate(_ o: UIDeviceOrientation) { XCUIDevice.shared.orientation = o; sleep(3) }
+
+    func testBrowsingStaysPortrait() {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication(); app.launch(); sleep(4)
+        rotate(.landscapeLeft)
+        XCTAssertFalse(isLandscape(app), "home must stay portrait")
+        print("CHECK home landscape-device -> portrait OK")
+    }
+
+    func testPlayerRotatesAndMiniLocks() {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment["MINI_AUTOPLAY"] = "dQw4w9WgXcQ"
+        app.launch(); sleep(10)
+        rotate(.landscapeLeft)
+        XCTAssertTrue(isLandscape(app), "expanded player should rotate"); print("CHECK expanded -> landscape OK")
+        rotate(.portrait)
+        XCTAssertFalse(isLandscape(app)); print("CHECK back -> portrait OK")
+        let w = app.windows.firstMatch
+        w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.18)).press(forDuration: 0.1, thenDragTo: w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)))
+        sleep(2)
+        rotate(.landscapeLeft)
+        XCTAssertFalse(isLandscape(app), "mini player must stay portrait"); print("CHECK mini -> portrait OK")
+        rotate(.portrait)
+        // expand from the mini bar, device still portrait, then rotate
+        w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.865)).press(forDuration: 0.1, thenDragTo: w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)))
+        sleep(2)
+        rotate(.landscapeRight)
+        XCTAssertTrue(isLandscape(app), "re-expanded player should rotate"); print("CHECK re-expanded -> landscape OK")
+    }
+
+    func testFullscreenButtonThenMinimize() {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment["MINI_AUTOPLAY"] = "dQw4w9WgXcQ"
+        app.launchEnvironment["MINI_FULLSCREEN"] = "1"
+        app.launch(); sleep(14)
+        XCTAssertTrue(isLandscape(app), "fullscreen request should rotate"); print("CHECK fullscreen button -> landscape OK")
+        // controls -> chevron.down (minimise) while landscape
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); sleep(1)
+        app.buttons["chevron.down"].firstMatch.tap(); sleep(3)
+        XCTAssertFalse(isLandscape(app), "minimising must return to portrait"); print("CHECK minimise from fullscreen -> portrait OK")
+    }
+}

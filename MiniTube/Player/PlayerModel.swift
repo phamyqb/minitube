@@ -299,6 +299,12 @@ final class PlayerModel: NSObject, ObservableObject {
         if !allow && scene.interfaceOrientation.isLandscape { scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait)) }
     }
 
+    func setLocked(_ on: Bool) {
+        guard locked != on else { return }
+        locked = on
+        flash(on ? L("Đã khóa điều khiển") : L("Đã mở khóa"))
+    }
+
     func setFullscreen(_ on: Bool) {
         guard !locked else { return }
         if isPad { withAnimation(.easeInOut(duration: 0.25)) { padFull = on }; return }

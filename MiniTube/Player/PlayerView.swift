@@ -122,7 +122,7 @@ struct PlayerControls: View {
                     }
                     // Lock sits directly under the trailing toolbar row (chat / PiP / quality).
                     Button {
-                        player.locked = true
+                        player.setLocked(true)
                         visible = false
                         hideTask?.cancel()
                     } label: { icon("lock.open") }
@@ -280,7 +280,7 @@ struct ExpandablePlayer: View {
                     .frame(width: expW, height: max(0, H - top - expW * 9 / 16), alignment: .top)
                     .offset(y: surfY + surfH)
                     .opacity(max(0, 1 - p * 3))
-                    .allowsHitTesting(!player.locked && p < 0.2)
+                    .allowsHitTesting(p < 0.2)
                 if wide {
                     PlayerRelatedColumn()
                         .frame(width: W - expW, height: max(0, H - top), alignment: .top)
@@ -354,15 +354,16 @@ struct ExpandablePlayer: View {
     private func close() { withAnimation(.easeOut(duration: 0.2)) { drag = .zero }; player.stop() }
 
     /// The only control that stays active while the player is locked.
+    /// Transparent so it does not distract; the visible lock/unlock lives in the quick actions below the video.
     private func unlockButton(topPad: CGFloat, sidePad: CGFloat) -> some View {
-        Button { player.locked = false } label: {
-            Label(L("Mở khóa"), systemImage: "lock.fill")
-                .font(.subheadline.weight(.semibold))
-                .padding(.horizontal, 18).padding(.vertical, 11)
-                .background(.black.opacity(0.72), in: Capsule())
-                .foregroundStyle(.white)
-                .contentShape(Capsule())
+        Button { player.setLocked(false) } label: {
+            Image(systemName: "lock.fill")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.22))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
+        .accessibilityLabel(L("Mở khóa"))
         .accessibilityIdentifier("player.unlock")
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
         .padding(.top, topPad + 54)      // same slot as the lock button, just under the toolbar row
@@ -429,22 +430,26 @@ struct PlayerDetails: View {
                         Text(player.info?.title.isEmpty == false ? player.info!.title : v.title).font(.headline)
                         Text([v.viewsText, v.publishedText].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
                     }
-                    channelRow(v)
+                    .allowsHitTesting(!player.locked)
+                    channelRow(v).allowsHitTesting(!player.locked)
                     actions(v)
-                    if !kids.cfg.enabled { chatRow; commentsRow(v) }
-                    if let ch = player.info?.chapters, !ch.isEmpty { chapters(ch) }
+                    if !kids.cfg.enabled { chatRow.allowsHitTesting(!player.locked); commentsRow(v).allowsHitTesting(!player.locked) }
+                    if let ch = player.info?.chapters, !ch.isEmpty { chapters(ch).allowsHitTesting(!player.locked) }
                     if let d = player.info?.description, !d.isEmpty {
                         DisclosureGroup(isExpanded: $showDesc) { Text(d).font(.footnote).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled) }
                             label: { Text(L("Mô tả")).foregroundStyle(.primary) }
+                            .allowsHitTesting(!player.locked)
                     }
-                    Toggle(L("Tự phát video tiếp theo"), isOn: $store.settings.autoplay).font(.subheadline)
+                    Toggle(L("Tự phát video tiếp theo"), isOn: $store.settings.autoplay).font(.subheadline).allowsHitTesting(!player.locked)
                     if showRelated && !player.related.isEmpty {
                         Text(L("Tiếp theo")).font(.headline).padding(.top, 4)
                         VStack(spacing: 12) { ForEach(player.related) { VideoRow(video: $0) } }
+                            .allowsHitTesting(!player.locked)
                     }
                 }
                 .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 40)
             }
+            .scrollDisabled(player.locked)
             .sheet(isPresented: $showComments) { if let id = player.video?.id { CommentsSheet(videoId: id) } }
             .sheet(isPresented: $showChat) { if let t = player.chatToken { LiveChatSheet(token: t).environmentObject(player) } }
             .scrollBounceBehavior(.basedOnSize)
@@ -498,22 +503,29 @@ struct PlayerDetails: View {
     }
 
     private func actions(_ v: VideoItem) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        let locked = player.locked
+        return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                if store.settings.pip { Button { player.togglePiP() } label: { chip("pip.enter", L("Hình trong hình")) } }
+                // Always available, even while locked: the visible lock/unlock control under the video.
+                Button { player.setLocked(!locked) } label: {
+                    chip(locked ? "lock.open" : "lock", locked ? L("Mở khóa") : L("Khóa điều khiển"))
+                }
+                .accessibilityIdentifier("player.lockToggle")
+                if store.settings.pip { Button { player.togglePiP() } label: { chip("pip.enter", L("Hình trong hình")) }.disabled(locked) }
                 Menu {
                     Picker(L("Chất lượng"), selection: Binding(get: { player.quality }, set: { player.setQuality($0) })) {
                         Text(L("Tự động")).tag(0)
                         ForEach(player.heights, id: \.self) { Text("\($0)p").tag($0) }
                     }
                 } label: { chip("slider.horizontal.3", player.quality == 0 ? L("Tự động") : "\(player.quality)p") }
-                .disabled(player.heights.isEmpty)
+                .disabled(player.heights.isEmpty || locked)
 
                 Menu {
                     Picker(L("Tốc độ"), selection: Binding(get: { player.rate }, set: { player.setRate($0) })) {
                         ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0], id: \.self) { Text($0 == 1 ? L("Bình thường") : rateLabel($0)).tag($0) }
                     }
                 } label: { chip("speedometer", rateLabel(player.rate)) }
+                .disabled(locked)
 
                 Menu {
                     Picker(L("Phụ đề"), selection: Binding(get: { player.subId }, set: { player.selectSub($0) })) {
@@ -521,23 +533,24 @@ struct PlayerDetails: View {
                         ForEach(player.subs) { Text($0.name).tag($0.id) }
                     }
                 } label: { chip("captions.bubble", player.subId == "off" ? L("Phụ đề") : (player.subs.first { $0.id == player.subId }?.name ?? L("Phụ đề"))) }
-                .disabled(player.subs.isEmpty)
+                .disabled(player.subs.isEmpty || locked)
 
-                Button { picker = true } label: { chip("text.badge.plus", L("Lưu")) }
+                Button { picker = true } label: { chip("text.badge.plus", L("Lưu")) }.disabled(locked)
 
                 if !v.live {
                     let done = downloads.isDownloaded(v.id)
                     Button { if !done { downloads.start(v) } } label: {
                         chip(done ? "checkmark.circle.fill" : "arrow.down.circle",
                              done ? L("Đã tải") : (downloads.progress[v.id].map { "\(Int($0 * 100))%" } ?? L("Tải về")))
-                    }
+                    }.disabled(locked)
                 }
                 Menu {
                     Button(L("Tắt hẹn giờ")) { player.setSleep(minutes: nil) }
                     ForEach([10, 20, 30, 45, 60], id: \.self) { m in Button("\(m) \(L("phút"))") { player.setSleep(minutes: m) } }
                 } label: { chip("moon.zzz", player.sleepAt == nil ? L("Hẹn giờ") : L("Đang hẹn")) }
+                .disabled(locked)
 
-                ShareLink(item: v.shareURL) { chip("square.and.arrow.up", L("Chia sẻ")) }
+                ShareLink(item: v.shareURL) { chip("square.and.arrow.up", L("Chia sẻ")) }.disabled(locked)
             }
         }
     }

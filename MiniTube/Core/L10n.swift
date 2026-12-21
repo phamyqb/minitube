@@ -180,6 +180,8 @@ enum L10n {
         "Đăng nhập để xem trang chủ cá nhân, kênh đã đăng ký, lịch sử, video đã thích và Xem sau của tài khoản.": "Sign in to see your personal home, subscriptions, history, liked videos and Watch later.",
         "Khóa điều khiển": "Lock controls",
         "Mở khóa": "Unlock",
+        "Đã khóa điều khiển": "Controls locked",
+        "Đã mở khóa": "Unlocked",
         "Mở trang bên dưới trên điện thoại hoặc máy tính, rồi nhập mã này:": "Open the page below on your phone or computer and enter this code:",
         "Sao chép mã": "Copy code",
         "Mở trang đăng nhập": "Open sign-in page",

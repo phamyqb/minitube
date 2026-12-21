@@ -40,6 +40,8 @@ final class PlayerModel: NSObject, ObservableObject {
     @Published var sleepAt: Date?
     @Published var pip = false
     @Published var ended = false
+    /// Controls are locked: gestures, rotation/fullscreen and the tab bar are ignored; only "unlock" works.
+    @Published var locked = false
     @Published var presented = false { didSet { if presented != oldValue { updateOrientationLock() } } }
     @Published var isPlaying = false
     @Published var buffering = false
@@ -100,7 +102,12 @@ final class PlayerModel: NSObject, ObservableObject {
     }
 
     // MARK: loading
-    func open(_ v: VideoItem) { presented = true; play(v) }
+    /// Resigns the search field (and any other first responder) so the keyboard does not stay over playback.
+    static func dismissKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+
+    func open(_ v: VideoItem) { Self.dismissKeyboard(); presented = true; play(v) }
 
     func play(_ v: VideoItem) {
         loadTask?.cancel()
@@ -293,11 +300,13 @@ final class PlayerModel: NSObject, ObservableObject {
     }
 
     func setFullscreen(_ on: Bool) {
+        guard !locked else { return }
         if isPad { withAnimation(.easeInOut(duration: 0.25)) { padFull = on }; return }
         guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return }
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: on ? .landscape : .portrait))
     }
     func toggleFullscreen() {
+        guard !locked else { return }
         if isPad { setFullscreen(!padFull); return }
         guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return }
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: scene.interfaceOrientation.isLandscape ? .portrait : .landscape))
@@ -321,7 +330,7 @@ final class PlayerModel: NSObject, ObservableObject {
         loadTask?.cancel()
         player.pause()
         player.replaceCurrentItem(with: nil)
-        video = nil; info = nil; state = .idle; padFull = false; chat.reset(); chatToken = nil; chatOpen = false
+        video = nil; info = nil; state = .idle; padFull = false; locked = false; chat.reset(); chatToken = nil; chatOpen = false
     }
 
     func playNext() {

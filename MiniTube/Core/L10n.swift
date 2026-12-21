@@ -178,6 +178,8 @@ enum L10n {
         "Đăng xuất": "Sign out",
         "Đăng nhập tài khoản YouTube": "Sign in to YouTube",
         "Đăng nhập để xem trang chủ cá nhân, kênh đã đăng ký, lịch sử, video đã thích và Xem sau của tài khoản.": "Sign in to see your personal home, subscriptions, history, liked videos and Watch later.",
+        "Khóa điều khiển": "Lock controls",
+        "Mở khóa": "Unlock",
         "Mở trang bên dưới trên điện thoại hoặc máy tính, rồi nhập mã này:": "Open the page below on your phone or computer and enter this code:",
         "Sao chép mã": "Copy code",
         "Mở trang đăng nhập": "Open sign-in page",

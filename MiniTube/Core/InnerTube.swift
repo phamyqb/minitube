@@ -173,7 +173,18 @@ final class InnerTube {
         var r = try await playerCall(videoId, visionos: true)
         var status = (r["playabilityStatus"] as? [String: Any])?["status"] as? String
         if status == "LOGIN_REQUIRED" {
-            await warmup(force: true)
+            // Match the working NXT flow: YouTube sometimes returns a usable visitor
+            // identity with the bot-check response itself. Use it before fetching the
+            // homepage, which can fail or return a different identity.
+            let responseVisitor = (r["responseContext"] as? [String: Any])?["visitorData"] as? String
+            if visitor.isEmpty, let responseVisitor, !responseVisitor.isEmpty {
+                setIdentity(responseVisitor, nil)
+                let d = UserDefaults.standard
+                d.set(responseVisitor, forKey: "yt.visitor")
+                d.set(Date().timeIntervalSince1970, forKey: "yt.visitorTime")
+            } else {
+                _ = await warmup(force: true)
+            }
             r = try await playerCall(videoId, visionos: true)
             status = (r["playabilityStatus"] as? [String: Any])?["status"] as? String
         }
@@ -195,7 +206,12 @@ final class InnerTube {
         }
         guard status == "OK", let sd = sd else {
             let ps = r["playabilityStatus"] as? [String: Any]
-            let why = (ps?["reason"] as? String) ?? (ps?["status"] as? String) ?? "Không phát được video"
+            let why: String
+            if status == "LOGIN_REQUIRED" {
+                why = "YouTube đang yêu cầu xác minh thiết bị (chống bot). Ứng dụng đã cập nhật Visitor ID và thử lại nhưng vẫn bị từ chối. Hãy thử lại sau hoặc đổi mạng; một số video có thể bị YouTube giới hạn."
+            } else {
+                why = (ps?["reason"] as? String) ?? (ps?["status"] as? String) ?? "Không phát được video"
+            }
             throw AppError.msg(why)
         }
         let vd = r["videoDetails"] as? [String: Any] ?? [:]

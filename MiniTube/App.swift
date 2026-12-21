@@ -72,6 +72,8 @@ struct RootView: View {
                     LibraryView().miniInset().tabItem { Label(L("Thư viện"), systemImage: "books.vertical") }.tag(2)
                     SettingsView().miniInset().tabItem { Label(L("Cài đặt"), systemImage: "gearshape") }.tag(3)
                 }
+                // Locked player: the app underneath (including the bottom tab bar) must not react to taps.
+                .allowsHitTesting(!player.locked)
                 if player.video != nil {
                     ExpandablePlayer(size: CGSize(width: geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing,
                                                   height: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom),

@@ -65,6 +65,9 @@ struct PlayerControls: View {
     @EnvironmentObject var store: AppStore
     let fullscreen: Bool
     var onMinimize: () -> Void
+    /// Distance from the top/status bar and the side edges (notch) for the toolbar.
+    let topPadding: CGFloat
+    let sidePadding: CGFloat
     @State private var visible = true
     @State private var scrubbing = false
     @State private var scrub = 0.0
@@ -106,14 +109,26 @@ struct PlayerControls: View {
 
     private var controls: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
+            HStack(alignment: .top, spacing: 0) {
                 Button(action: onMinimize) { icon("chevron.down") }
-                Spacer()
-                if fullscreen && player.chatToken != nil {
-                    Button { player.chatOpen.toggle() } label: { icon(player.chatOpen ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right") }
+                Spacer(minLength: 12)
+                VStack(alignment: .trailing, spacing: 10) {
+                    HStack(spacing: 10) {
+                        if fullscreen && player.chatToken != nil {
+                            Button { player.chatOpen.toggle() } label: { icon(player.chatOpen ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right") }
+                        }
+                        if store.settings.pip { Button { player.togglePiP() } label: { icon(player.pip ? "pip.exit" : "pip.enter") } }
+                        gear
+                    }
+                    // Lock sits directly under the trailing toolbar row (chat / PiP / quality).
+                    Button {
+                        player.locked = true
+                        visible = false
+                        hideTask?.cancel()
+                    } label: { icon("lock.open") }
+                        .accessibilityLabel(L("Khóa điều khiển"))
+                        .accessibilityIdentifier("player.lock")
                 }
-                if store.settings.pip { Button { player.togglePiP() } label: { icon(player.pip ? "pip.exit" : "pip.enter") } }
-                gear
             }
             Spacer()
             HStack(spacing: 34) {
@@ -126,10 +141,12 @@ struct PlayerControls: View {
             bottom
         }
         .foregroundStyle(.white)
-        .padding(8)
+        .padding(.top, topPadding)
+        .padding(.horizontal, sidePadding)
+        .padding(.bottom, 8)
     }
 
-    private func icon(_ n: String) -> some View { Image(systemName: n).font(.system(size: 15, weight: .semibold)).frame(width: 34, height: 34).contentShape(Rectangle()) }
+    private func icon(_ n: String) -> some View { Image(systemName: n).font(.system(size: 20, weight: .semibold)).frame(width: 44, height: 44).contentShape(Rectangle()) }
 
     private var gear: some View {
         Menu {
@@ -228,6 +245,9 @@ struct ExpandablePlayer: View {
         let surfY = full ? 0 : lerp(top, 0)
         let containerH = max(miniH, H - off - p * tabH)
         let miniX = surfW + 10
+        // Toolbar keeps clear of the status bar/notch; when fullscreen the video starts at the screen edge.
+        let topPad: CGFloat = full ? max(14, insets.top + 8) : 14
+        let sidePad: CGFloat = full ? max(14, max(insets.leading, insets.trailing) + 8) : 14
 
         ZStack(alignment: .topLeading) {
             Color(.systemBackground)
@@ -237,8 +257,13 @@ struct ExpandablePlayer: View {
             ZStack {
                 PlayerLayerView(model: player)
                 stateOverlay
-                if p < 0.05 && player.state == .ready { PlayerControls(fullscreen: full, onMinimize: minimize).environmentObject(player).environmentObject(store) }
-                else if p >= 0.05 { Color.clear.contentShape(Rectangle()).onTapGesture { expand() } }
+                if !player.locked && p < 0.05 && player.state == .ready {
+                    PlayerControls(fullscreen: full, onMinimize: minimize, topPadding: topPad, sidePadding: sidePad)
+                        .environmentObject(player).environmentObject(store)
+                } else if p >= 0.05 && !player.locked {
+                    Color.clear.contentShape(Rectangle()).onTapGesture { expand() }
+                }
+                if player.locked { unlockButton(topPad: topPad, sidePad: sidePad) }
                 if kids.eyeBreak && p < 0.5 { EyeBreakView().environmentObject(kids) }
                 if let t = player.toast, p < 0.5 {
                     VStack { Spacer(); Text(t).font(.footnote).padding(.horizontal, 12).padding(.vertical, 6).background(.black.opacity(0.75), in: Capsule()).foregroundStyle(.white).padding(.bottom, 56) }
@@ -247,7 +272,7 @@ struct ExpandablePlayer: View {
             .frame(width: surfW, height: surfH)
             .clipped()
             .offset(y: surfY)
-            .gesture(expanded ? expandedDrag : nil)
+            .gesture(player.locked ? nil : (expanded ? expandedDrag : nil))
 
             // below-video details (fade out while collapsing)
             if !full {
@@ -255,18 +280,19 @@ struct ExpandablePlayer: View {
                     .frame(width: expW, height: max(0, H - top - expW * 9 / 16), alignment: .top)
                     .offset(y: surfY + surfH)
                     .opacity(max(0, 1 - p * 3))
-                    .allowsHitTesting(p < 0.2)
+                    .allowsHitTesting(!player.locked && p < 0.2)
                 if wide {
                     PlayerRelatedColumn()
                         .frame(width: W - expW, height: max(0, H - top), alignment: .top)
                         .offset(x: expW, y: top)
                         .opacity(max(0, 1 - p * 3))
-                        .allowsHitTesting(p < 0.2)
+                        .allowsHitTesting(!player.locked && p < 0.2)
                 }
             }
 
             if chatW > 0 {
                 LiveChatPanel(insets: insets).frame(width: chatW, height: H).offset(x: W - chatW)
+                    .allowsHitTesting(!player.locked)
             }
 
             // mini bar content
@@ -276,7 +302,7 @@ struct ExpandablePlayer: View {
         .clipped()
         .contentShape(Rectangle())
         .offset(x: expanded ? 0 : drag.width, y: off)
-        .gesture(expanded ? nil : miniDrag)
+        .gesture(player.locked ? nil : (expanded ? nil : miniDrag))
         .shadow(color: .black.opacity(p > 0.5 ? 0.2 : 0), radius: 6, y: -1)
         .sheet(item: $player.channelSheet) { c in NavigationStack { ChannelView(channel: c) }.environmentObject(player).environmentObject(store).environmentObject(kids).environmentObject(downloads) }
         .sheet(isPresented: $picker) { if let v = player.video { PlaylistPicker(video: v) } }
@@ -315,9 +341,33 @@ struct ExpandablePlayer: View {
             }
     }
 
-    private func minimize() { player.padFull = false; withAnimation(.spring(duration: 0.35)) { player.presented = false; drag = .zero } }
-    private func expand() { withAnimation(.spring(duration: 0.35)) { player.presented = true; drag = .zero } }
+    private func minimize() {
+        guard !player.locked else { return }
+        player.padFull = false
+        withAnimation(.spring(duration: 0.35)) { player.presented = false; drag = .zero }
+    }
+    private func expand() {
+        guard !player.locked else { return }
+        PlayerModel.dismissKeyboard()      // e.g. Search keyboard must not stay over playback
+        withAnimation(.spring(duration: 0.35)) { player.presented = true; drag = .zero }
+    }
     private func close() { withAnimation(.easeOut(duration: 0.2)) { drag = .zero }; player.stop() }
+
+    /// The only control that stays active while the player is locked.
+    private func unlockButton(topPad: CGFloat, sidePad: CGFloat) -> some View {
+        Button { player.locked = false } label: {
+            Label(L("Mở khóa"), systemImage: "lock.fill")
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 18).padding(.vertical, 11)
+                .background(.black.opacity(0.72), in: Capsule())
+                .foregroundStyle(.white)
+                .contentShape(Capsule())
+        }
+        .accessibilityIdentifier("player.unlock")
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+        .padding(.top, topPad + 54)      // same slot as the lock button, just under the toolbar row
+        .padding(.horizontal, sidePad)
+    }
 
     // MARK: pieces
     @ViewBuilder private var stateOverlay: some View {

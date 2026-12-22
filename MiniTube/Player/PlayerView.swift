@@ -419,6 +419,7 @@ struct PlayerDetails: View {
     @State private var showDesc = false
     @State private var showComments = false
     @State private var showChat = false
+    @State private var showLyrics = false
 
     var body: some View { details }
 
@@ -451,6 +452,7 @@ struct PlayerDetails: View {
             }
             .scrollDisabled(player.locked)
             .sheet(isPresented: $showComments) { if let id = player.video?.id { CommentsSheet(videoId: id) } }
+            .sheet(isPresented: $showLyrics) { KaraokeLyricsView().environmentObject(player) }
             .sheet(isPresented: $showChat) { if let t = player.chatToken { LiveChatSheet(token: t).environmentObject(player) } }
             .scrollBounceBehavior(.basedOnSize)
             .background(Color(.systemBackground))
@@ -511,6 +513,7 @@ struct PlayerDetails: View {
                     chip(locked ? "lock.open" : "lock", locked ? L("Mở khóa") : L("Khóa điều khiển"))
                 }
                 .accessibilityIdentifier("player.lockToggle")
+                if !v.live { Button { showLyrics = true } label: { chip("text.quote", L("Lời bài hát")) }.disabled(locked).accessibilityIdentifier("player.lyrics") }
                 if store.settings.pip { Button { player.togglePiP() } label: { chip("pip.enter", L("Hình trong hình")) }.disabled(locked) }
                 Menu {
                     Picker(L("Chất lượng"), selection: Binding(get: { player.quality }, set: { player.setQuality($0) })) {

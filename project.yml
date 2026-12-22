@@ -35,6 +35,16 @@ targets:
         UIApplicationSceneManifest: {UIApplicationSupportsMultipleScenes: false}
         LSSupportsOpeningDocumentsInPlace: false
         UIFileSharingEnabled: false
+  MiniTubeTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [MiniTubeTests]
+    dependencies:
+      - target: MiniTube
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.local.minitube.tests
+        GENERATE_INFOPLIST_FILE: YES
   MiniTubeUITests:
     type: bundle.ui-testing
     platform: iOS
@@ -50,4 +60,4 @@ schemes:
     build:
       targets: {MiniTube: all}
     test:
-      targets: [MiniTubeUITests]
+      targets: [MiniTubeTests, MiniTubeUITests]

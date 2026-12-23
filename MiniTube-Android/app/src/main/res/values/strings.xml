@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Mini Tube</string>
+    <string name="download_channel">Tải về</string>
+    <string name="playback_channel">Đang phát</string>
+</resources>

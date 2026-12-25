@@ -50,6 +50,7 @@ final class PlayerModel: NSObject, ObservableObject {
     private weak var layer: AVPlayerLayer?
     private var pipController: AVPictureInPictureController?
     private var pipStarting = false
+    private var pipPossibleObs: AnyCancellable?
 
     var store: AppStore!
     var kids: KidsManager!
@@ -261,14 +262,20 @@ final class PlayerModel: NSObject, ObservableObject {
     // MARK: picture in picture
     func attach(_ l: AVPlayerLayer) {
         layer = l
-        guard pipController == nil, AVPictureInPictureController.isPictureInPictureSupported() else { return }
+        // Closing the player destroys its layer and the next video gets a new one. A controller only ever drives
+        // the layer it was created with, so it has to be rebuilt for every new layer.
+        guard pipController?.playerLayer !== l, AVPictureInPictureController.isPictureInPictureSupported() else { return }
+        pipController?.delegate = nil
+        pipController?.playerLayer.player = nil
+        pipStarting = false
+        if pip { pip = false }
         let c = AVPictureInPictureController(playerLayer: l)
         c?.delegate = self
         c?.canStartPictureInPictureAutomaticallyFromInline = store?.settings.pip ?? true
         pipController = c
-        c?.publisher(for: \.isPictureInPicturePossible).receive(on: DispatchQueue.main).sink { [weak self] v in
+        pipPossibleObs = c?.publisher(for: \.isPictureInPicturePossible).receive(on: DispatchQueue.main).sink { [weak self] v in
             MainActor.assumeIsolated { self?.pipPossible = v }
-        }.store(in: &cancellables)
+        }
     }
     func togglePiP() {
         guard store.settings.pip else { return }
